@@ -192,7 +192,8 @@ static int infer_live(Net*n,const char*prompt,unsigned steps,float temperature,
         /* This trainer uses a byte vocabulary, but diagnostics are text-oriented.
          * Exclude NUL, terminal controls, and non-ASCII bytes from generated text. */
         for(unsigned k=0;k<V;k++)
-            if(greedy==1&&!((k>=32u&&k<=126u)))logits[k]=-1.0e30f;\n            else if(greedy==0&&!((k>=32u&&k<=126u)||k==10u))logits[k]=-1.0e30f;
+            if(greedy==1&&!((k>=32u&&k<=126u)))logits[k]=-1.0e30f;
+            else if(greedy==0&&!((k>=32u&&k<=126u)||k==10u))logits[k]=-1.0e30f;
         unsigned token;
         if(greedy){
             token=greedy==1?32u:0u;
