@@ -233,47 +233,79 @@ static void next_logits(Net*n,const char*prompt,float*out){
     for(unsigned k=0;k<V;k++)out[k]=(float)(exp((double)(out[k]-mx))/sum);
     free(mem);
 }
+static void generated_stats(const unsigned char *p,size_t n,unsigned *unique,double *spaces,unsigned *longest){
+    unsigned seen[256]={0},run=0,best=0,prev=256;
+    for(size_t i=0;i<n;i++){
+        seen[p[i]]=1;
+        if(p[i]==' '){} 
+        if((unsigned)p[i]==prev)run++;else{prev=p[i];run=1;}
+        if(run>best)best=run;
+    }
+    *unique=0;for(unsigned i=0;i<V;i++)*unique+=seen[i]!=0;
+    unsigned count=0;for(size_t i=0;i<n;i++)if(p[i]==' ')count++;
+    *spaces=n?100.0*(double)count/(double)n:0.0;*longest=best;
+}
 static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t len,double val_loss,const char*ckpt){
     char prompt[256]={0},safe[256],greedy_text[512],sample_text[512],command[32];
     unsigned char greedy[257],sampled[257];float probs[V];unsigned freq[V]={0};
-    int rows,cols; nodelay(stdscr,FALSE);echo();curs_set(1);erase();getmaxyx(stdscr,rows,cols);
+    int rows,cols;nodelay(stdscr,FALSE);echo();curs_set(1);erase();getmaxyx(stdscr,rows,cols);
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",cols>4?cols-4:1);
     if(rows>2)mvaddnstr(2,2,"Prompt: 1=computer, 2=reasoning, 3=network, 4=learning; or custom text",cols>4?cols-4:1);
     if(rows>3){move(3,2);addstr("> ");(void)getnstr(prompt,(int)sizeof(prompt)-1);}
     noecho();curs_set(0);
     if(strcmp(prompt,"/q")==0){nodelay(stdscr,TRUE);return;}
     if(strcmp(prompt,"/s")==0){if(save_checkpoint(n,ckpt)==0)snprintf(prompt,sizeof prompt,"A computer follows instructions");else beep();}
-    if(prompt[0]&&prompt[1]=='\0'){const char*presets[]={ "","A computer follows instructions","A useful explanation begins","A network sends data","Learning improves when" };if(prompt[0]>='1'&&prompt[0]<='4')snprintf(prompt,sizeof prompt,"%s",presets[(unsigned)(prompt[0]-'0')]);}
+    if(prompt[0]&&prompt[1]=='\0'){const char*presets[]={"","A computer follows instructions","A useful explanation begins","A network sends data","Learning improves when"};if(prompt[0]>='1'&&prompt[0]<='4')snprintf(prompt,sizeof prompt,"%s",presets[(unsigned)(prompt[0]-'0')]);}
     if(!prompt[0])snprintf(prompt,sizeof prompt,"A computer follows instructions");
     int gn=infer_live(n,prompt,120u,0.8f,greedy,sizeof greedy,1);
     int sn=infer_live(n,prompt,120u,0.8f,sampled,sizeof sampled,0);
     next_logits(n,prompt,probs);
     for(size_t i=0;i<len;i++)freq[corpus[i]]++;
     unsigned order[V];for(unsigned i=0;i<V;i++)order[i]=i;
-    for(unsigned i=0;i<8;i++)for(unsigned j=i+1;j<V;j++)
-        if(probs[order[j]]>probs[order[i]]){unsigned t=order[i];order[i]=order[j];order[j]=t;}
+    for(unsigned i=0;i<8;i++)for(unsigned j=i+1;j<V;j++)if(probs[order[j]]>probs[order[i]]){unsigned t=order[i];order[i]=order[j];order[j]=t;}
+    double entropy=0.0,top5=0.0;
+    for(unsigned i=0;i<V;i++)if(probs[i]>0.0f)entropy-=(double)probs[i]*(log((double)probs[i])/log(2.0));
+    for(unsigned i=0;i<5;i++)top5+=probs[order[i]];
+    unsigned gu=0,gl=0,su=0,sl=0;double gs=0.0,ss=0.0;
+    generated_stats(greedy,gn>0?(size_t)gn:0,&gu,&gs,&gl);
+    generated_stats(sampled,sn>0?(size_t)sn:0,&su,&ss,&sl);
     safe_display((const unsigned char*)prompt,strlen(prompt),safe,sizeof safe);
     safe_display_generated(greedy,gn>0?(size_t)gn:0,greedy_text,sizeof greedy_text);
     safe_display_generated(sampled,sn>0?(size_t)sn:0,sample_text,sizeof sample_text);
     erase();getmaxyx(stdscr,rows,cols);int w=cols>4?cols-4:1;
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",w);
-    if(rows>1){char updates_text[32];format_u64(updates_text,sizeof updates_text,n->updates);mvprintw(1,2,"Training updates: %s",updates_text);}
-    if(rows>2){mvprintw(2,2,"Prompt: %.220s",safe);if(val_loss>=0)mvprintw(3,2,"Validation loss: %.4f | perplexity: %.2f",val_loss,exp(fmin(val_loss,20.0)));else mvaddnstr(3,2,"Validation loss: unavailable",w);}
-    if(rows>5){mvaddnstr(5,2,"Greedy (120 bytes):",w);draw_wrapped(6,2,w,rows>8?2:1,greedy_text);}
-    if(rows>9){mvaddnstr(9,2,"Sampled (120 bytes, T=0.8):",w);draw_wrapped(10,2,w,rows>12?2:1,sample_text);}
-    if(rows>13){mvaddnstr(13,2,"Top next-byte predictions:",w);unsigned limit=rows>28?8u:rows>23?5u:3u;for(unsigned i=0;i<limit&&14+(int)i<rows-4;i++){unsigned k=order[i];char label[80];if(k>=32&&k<127)snprintf(label,sizeof label,"  '%c'  %.2f%%",k,100.0f*probs[k]);else snprintf(label,sizeof label,"  0x%02X  %.2f%%",k,100.0f*probs[k]);mvaddnstr(14+(int)i,2,label,w);}}
-    if(rows>23){unsigned freq_order[V];for(unsigned i=0;i<V;i++)freq_order[i]=i;for(unsigned i=0;i<5;i++)for(unsigned j=i+1;j<V;j++)if(freq[freq_order[j]]>freq[freq_order[i]]){unsigned t=freq_order[i];freq_order[i]=freq_order[j];freq_order[j]=t;}char fline[256]="Corpus byte frequency:";size_t used=strlen(fline);for(unsigned i=0;i<5;i++){unsigned k=freq_order[i];int written;if(k==32)written=snprintf(fline+used,sizeof(fline)-used," space %.1f%%",len?100.0*(double)freq[k]/(double)len:0.0);else if(k>=33&&k<127)written=snprintf(fline+used,sizeof(fline)-used," '%c' %.1f%%",k,len?100.0*(double)freq[k]/(double)len:0.0);else written=snprintf(fline+used,sizeof(fline)-used," 0x%02X %.1f%%",k,len?100.0*(double)freq[k]/(double)len:0.0);if(written<0||(size_t)written>=sizeof(fline)-used)break;used+=(size_t)written;}mvaddnstr(rows-3,2,fline,w);}
-    if(rows>1)mvaddnstr(rows-2,2,"Commands: /s + Enter = save checkpoint | /q + Enter = return",w);
+    if(rows>1)mvprintw(1,2,"Updates %llu | tokens %llu | hidden %u | BPTT %u",(unsigned long long)n->updates,(unsigned long long)n->tokens,n->h,n->seq);
+    if(rows>2)mvprintw(2,2,"Prompt: %.220s",safe);
+    if(rows>3){
+        if(val_loss>=0)mvprintw(3,2,"Train EMA %.4f | validation %.4f | ppl %.2f | gap %+.4f",n->loss_ema,val_loss,exp(fmin(val_loss,20.0)),val_loss-n->loss_ema);
+        else mvprintw(3,2,"Train EMA %.4f | validation unavailable",n->loss_ema);
+    }
+    if(rows>4)mvprintw(4,2,"LR %.6g | last loss %.4f | grad L2 %.3f | corpus %zu bytes",n->lr,n->loss,n->grad_norm,len);
+    if(rows>6){mvaddnstr(6,2,"Greedy (120 bytes):",w);draw_wrapped(7,2,w,2,greedy_text);}
+    if(rows>10){mvaddnstr(10,2,"Sampled (120 bytes, T=0.8):",w);draw_wrapped(11,2,w,2,sample_text);}
+    if(rows>14)mvprintw(14,2,"Output diversity: greedy %u/256 bytes, %.1f%% spaces, max run %u",gu,gs,gl);
+    if(rows>15)mvprintw(15,2,"                  sampled %u/256 bytes, %.1f%% spaces, max run %u",su,ss,sl);
+    if(rows>16)mvprintw(16,2,"Next-byte: entropy %.2f bits | top-1 %.2f%% | top-5 %.1f%%",entropy,100.0*probs[order[0]],100.0*top5);
+    if(rows>18){
+        mvaddnstr(18,2,"Top next-byte predictions:",w);
+        unsigned limit=rows>30?8u:rows>25?5u:3u;
+        for(unsigned i=0;i<limit&&19+(int)i<rows-5;i++){unsigned k=order[i];char label[80];if(k>=32&&k<127)snprintf(label,sizeof label,"  '%c'  %.2f%%",k,100.0f*probs[k]);else snprintf(label,sizeof label,"  0x%02X  %.2f%%",k,100.0f*probs[k]);mvaddnstr(19+(int)i,2,label,w);}
+    }
+    if(rows>29){
+        unsigned fo[V];for(unsigned i=0;i<V;i++)fo[i]=i;
+        for(unsigned i=0;i<5;i++)for(unsigned j=i+1;j<V;j++)if(freq[fo[j]]>freq[fo[i]]){unsigned t=fo[i];fo[i]=fo[j];fo[j]=t;}
+        char line[256]="Corpus byte frequency:";size_t used=strlen(line);
+        for(unsigned i=0;i<5;i++){unsigned k=fo[i];int z;if(k==32)z=snprintf(line+used,sizeof(line)-used," space %.1f%%",len?100.0*(double)freq[k]/(double)len:0.0);else if(k>=33&&k<127)z=snprintf(line+used,sizeof(line)-used," '%c' %.1f%%",k,len?100.0*(double)freq[k]/(double)len:0.0);else z=snprintf(line+used,sizeof(line)-used," 0x%02X %.1f%%",k,len?100.0*(double)freq[k]/(double)len:0.0);if(z<0||(size_t)z>=sizeof(line)-used)break;used+=(size_t)z;}
+        mvaddnstr(rows-4,2,line,w);
+    }
+    if(rows>1)mvaddnstr(rows-2,2,"/s + Enter save checkpoint | /q + Enter return",w);
     refresh();
     for(;;){
         command[0]='\0';echo();curs_set(1);
         if(rows>0){move(rows-1,2);clrtoeol();addstr("> ");(void)getnstr(command,(int)sizeof(command)-1);}
         noecho();curs_set(0);
         if(strcmp(command,"/q")==0)break;
-        if(strcmp(command,"/s")==0){
-            if(save_checkpoint(n,ckpt)==0){move(rows-1,2);clrtoeol();mvaddnstr(rows-1,2,"Checkpoint saved.",w);refresh();}
-            else{beep();move(rows-1,2);clrtoeol();mvaddnstr(rows-1,2,"Checkpoint save failed.",w);refresh();}
-        }
+        if(strcmp(command,"/s")==0){if(save_checkpoint(n,ckpt)==0){move(rows-1,2);clrtoeol();mvaddnstr(rows-1,2,"Checkpoint saved.",w);refresh();}else{beep();move(rows-1,2);clrtoeol();mvaddnstr(rows-1,2,"Checkpoint save failed.",w);refresh();}}
     }
     nodelay(stdscr,TRUE);
 }
