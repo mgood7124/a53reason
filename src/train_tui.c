@@ -293,7 +293,7 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     noecho();curs_set(0);
     if(strcmp(prompt,"/q")==0){nodelay(stdscr,TRUE);return;}
     if(strcmp(prompt,"/s")==0){if(save_checkpoint(n,ckpt)==0)snprintf(prompt,sizeof prompt,"A computer follows instructions");else beep();}
-    if(prompt[0]&&prompt[1]=='\\0'){const char*presets[]={"","A computer follows instructions","A useful explanation begins","A network sends data","Learning improves when"};if(prompt[0]>='1'&&prompt[0]<='4')snprintf(prompt,sizeof prompt,"%s",presets[(unsigned)(prompt[0]-'0')]);}
+    if(prompt[0]&&prompt[1]=='\0'){const char*presets[]={"","A computer follows instructions","A useful explanation begins","A network sends data","Learning improves when"};if(prompt[0]>='1'&&prompt[0]<='4')snprintf(prompt,sizeof prompt,"%s",presets[(unsigned)(prompt[0]-'0')]);}
     if(!prompt[0])snprintf(prompt,sizeof prompt,"A computer follows instructions");
     int gn=infer_live(n,prompt,120u,0.8f,greedy,sizeof greedy,2);
     int pn=infer_live(n,prompt,120u,0.8f,printable,sizeof printable,1);
@@ -348,7 +348,7 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     if(rows>1)mvaddnstr(rows-2,2,"/s + Enter save checkpoint | /q + Enter return",w);
     refresh();
     for(;;){
-        command[0]='\\0';echo();curs_set(1);
+        command[0]='\0';echo();curs_set(1);
         if(rows>0){move(rows-1,2);clrtoeol();addstr("> ");(void)getnstr(command,(int)sizeof(command)-1);}
         noecho();curs_set(0);
         if(strcmp(command,"/q")==0)break;
