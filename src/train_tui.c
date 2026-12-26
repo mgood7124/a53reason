@@ -49,6 +49,26 @@ static int load_goal_config(const char*path,GoalConfig*g){
  fclose(f);for(unsigned i=0;i<g->count;i++){if(!g->goals[i].updates)g->goals[i].updates=(uint64_t)(i+1u)*5000u;if(!g->goals[i].title[0])snprintf(g->goals[i].title,GOAL_TITLE,"Training milestone %u",i+1u);if(!g->goals[i].description[0])snprintf(g->goals[i].description,GOAL_DESC,"Continue monitoring training and validation loss.");}return 0;
 }
 static unsigned current_goal(const GoalConfig*g,uint64_t updates){for(unsigned i=0;i<g->count;i++)if(updates<g->goals[i].updates)return i;return g->count;}
+static int goal_checkpoint_path(const char*base,const TrainingGoal*g,unsigned index,char*out,size_t cap){
+    char stem[PATH_MAX];snprintf(stem,sizeof stem,"%s",base);
+    char*slash=strrchr(stem,'/');char*dot=strrchr(slash?slash+1:stem,'.');
+    if(dot)*dot='\\0';
+    char slug[80];size_t j=0;
+    for(const unsigned char*p=(const unsigned char*)g->title;*p&&j<sizeof slug-1;p++){
+        if(isalnum(*p))slug[j++]=(char)tolower(*p);
+        else if(j&&slug[j-1]!='-')slug[j++]='-';
+    }
+    while(j&&slug[j-1]=='-')j--;
+    if(!j){memcpy(slug,"milestone",9);j=9;}slug[j]='\\0';
+    int n=snprintf(out,cap,"%s.goal-%02u-%s-%llu.ckpt",stem,index+1u,slug,(unsigned long long)g->updates);
+    return n>0&&(size_t)n<cap?0:-1;
+}
+static int save_goal_checkpoint(Net*n,const char*base,const TrainingGoal*g,unsigned index){
+    char path[PATH_MAX];
+    if(goal_checkpoint_path(base,g,index,path,sizeof path))return -1;
+    return save_checkpoint(n,path);
+}
+
 
 typedef struct {
     unsigned h, seq;
@@ -514,7 +534,7 @@ static void draw(Net*n,double elapsed,double tps,double best,double val_loss,dou
     if(rows<1||cols<1)return;
     if(!trainer_pad||trainer_pad_cols!=cols){
         if(trainer_pad)delwin(trainer_pad);
-        trainer_pad=newpad(44,cols);
+        trainer_pad=newpad(46,cols);
         trainer_pad_cols=cols;
         trainer_scroll=0;
     }
@@ -582,22 +602,22 @@ static void draw(Net*n,double elapsed,double tps,double best,double val_loss,dou
     if(save_every)P(33,"Auto-checkpoint: every %llu updates -> %.45s",(unsigned long long)save_every,ckpt);else T(33,"Auto-checkpoint: disabled (manual save with s)");
     if(save_error)T(34,"WARNING: checkpoint save failed; check storage and permissions.");else if(save_every)T(34,"Checkpoint status: automatic saves enabled; final save on exit.");else T(34,"Checkpoint status: manual saves only; final save on exit.");
     P(35,"Validation goal: below %.4f nats/byte",goals->target_validation);
-    P(36,"Goal config: %.60s",goal_path);T(38,"Mouse wheel: scroll | Up/Down: learning rate | q: quit");
+    P(36,"Goal checkpoints: %s.goal-NN-title-updates.ckpt",ckpt);if(goal_save_error)T(37,"WARNING: goal checkpoint failed; check storage/permissions.");else if(goal_saved_index)P(37,"Last goal checkpoint saved: %u",goal_saved_index);else T(37,"Goal checkpoint: waiting for next milestone.");P(38,"Goal config: %.60s",goal_path);T(40,"Mouse wheel: scroll | Up/Down: learning rate | q: quit");
 #undef P
 #undef T
-    int max_scroll=44-rows;
+    int max_scroll=46-rows;
     if(max_scroll<0)max_scroll=0;
     if(trainer_scroll>max_scroll)trainer_scroll=max_scroll;
     if(trainer_scroll<0)trainer_scroll=0;
     int bottom=rows-1;
     if(bottom<0)bottom=0;
-    if(bottom>43)bottom=43;
+    if(bottom>45)bottom=45;
     prefresh(trainer_pad,trainer_scroll,0,0,0,bottom,cols-1);
 }
 int main(int argc,char**argv){const char*path=NULL,*ckpt="a53reason.ckpt",*out="model.a53r",*resume=NULL,*goal_path=".goal";unsigned hidden=32,seq=16;uint64_t max_updates=0,save_every=500;int autosize=0,profile=0,save_every_set=0;double memory_budget_mb=256.0;for(int i=1;i<argc;i++){if(!strcmp(argv[i],"--data")&&i+1<argc)path=argv[++i];else if(!strcmp(argv[i],"--hidden")&&i+1<argc)hidden=(unsigned)atoi(argv[++i]);else if(!strcmp(argv[i],"--seq")&&i+1<argc)seq=(unsigned)atoi(argv[++i]);else if(!strcmp(argv[i],"--updates")&&i+1<argc)max_updates=strtoull(argv[++i],NULL,10);else if(!strcmp(argv[i],"--checkpoint")&&i+1<argc)ckpt=argv[++i];else if(!strcmp(argv[i],"--output")&&i+1<argc)out=argv[++i];else if(!strcmp(argv[i],"--resume")&&i+1<argc)resume=argv[++i];else if(!strcmp(argv[i],"--save-every")&&i+1<argc){save_every=strtoull(argv[++i],NULL,10);save_every_set=1;}else if(!strcmp(argv[i],"--goals")&&i+1<argc)goal_path=argv[++i];else if(!strcmp(argv[i],"--auto-seq"))autosize=1;else if(!strcmp(argv[i],"--memory-budget")&&i+1<argc)memory_budget_mb=strtod(argv[++i],NULL);else if(!strcmp(argv[i],"--profile"))profile=1;else if(argv[i][0]!='-'&&!path)path=argv[i];else{fprintf(stderr,"Usage: %s [corpus-file] [--data corpus] [--hidden N] [--seq N] [--auto-seq] [--memory-budget MiB] [--updates N] [--checkpoint file] [--resume file] [--save-every N] [--goals .goal] [--output model.a53r] [--profile]\n",argv[0]);return 2;}}
  GoalConfig goals;if(load_goal_config(goal_path,&goals)){fprintf(stderr,"Cannot read goal config: %s\n",goal_path);return 1;}if(!save_every_set)save_every=goals.checkpoint_every; if(!path){fprintf(stderr,"--data corpus.txt is required\n");return 2;}if(memory_budget_mb<64.0||memory_budget_mb>1048576.0){fprintf(stderr,"--memory-budget must be between 64 and 1048576 MiB\\n");return 2;}if(autosize){double mb=available_mem_mb(),sw=available_swap_mb();double headroom=mb-memory_budget_mb;seq=(headroom>256.0&&(sw<0||sw>128.0))?32:headroom>96.0?16:8;}FILE*f=fopen(path,"rb");if(!f){perror(path);return 1;}if(fseek(f,0,SEEK_END)){fclose(f);return 1;}long sz=ftell(f);rewind(f);if(sz<2||(uintmax_t)sz>(uintmax_t)SIZE_MAX){fprintf(stderr,"Corpus must be at least 2 bytes and fit the process address space\n");fclose(f);return 1;}size_t len=(size_t)sz;unsigned char*data=mmap(NULL,len,PROT_READ,MAP_PRIVATE,fileno(f),0);fclose(f);if(data==MAP_FAILED){perror("mmap corpus");return 1;}size_t train_len=len,validation_len=0;const unsigned char*validation=NULL;if(len>=2u*((size_t)seq+2u)){train_len=(len*9u)/10u;if(train_len<=(size_t)seq+1u||len-train_len<=(size_t)seq){train_len=len;}else{validation=data+train_len;validation_len=len-train_len;}}if(len<=(size_t)seq){fprintf(stderr,"Corpus too short: need at least %u bytes for BPTT=%u (got %zu). Lower --seq or provide a longer corpus.\n",seq+1,seq,len);munmap(data,len);return 2;}Net net;if(alloc_net(&net,hidden,seq)){fprintf(stderr,"allocation failed\n");munmap(data,len);return 1;}if(resume&&load_checkpoint(&net,resume)){fprintf(stderr,"Cannot load checkpoint (hidden size must match)\n");free_net(&net);munmap(data,len);return 1;}double val_loss=-1.0;
- setlocale(LC_ALL,"");initscr();cbreak();noecho();keypad(stdscr,TRUE);nodelay(stdscr,TRUE);curs_set(0);(void)mousemask(ALL_MOUSE_EVENTS,NULL);signal(SIGINT,on_signal);signal(SIGTERM,on_signal);double begin=now_s(),last_draw=begin,last_adapt=begin;uint64_t last_tokens=net.tokens,adapt_tokens=net.tokens,last_adapt_update=net.updates;double tps=0,best=net.loss_ema>0?net.loss_ema:1e30,previous_tps=0,previous_val=-1.0,previous_train=net.loss_ema,val_delta=0.0,train_delta=0.0,gap=val_loss>=0?val_loss-net.loss_ema:0.0;unsigned divergent_checks=0,auto_lr_count=0;int overfit_state=0,paused=0,auto_lr_active=0;float auto_lr_old=0.0f;uint64_t last_auto_lr_update=0;size_t cursor=0;uint64_t last_saved=net.updates,last_eval_request=net.updates;int save_error=0;if(validation)(void)start_validation(&net,validation,validation_len);while(!stop_requested&&(!max_updates||net.updates<max_updates)){int key=getch();if(key==KEY_MOUSE){MEVENT event;if(getmouse(&event)==OK){if(event.bstate&BUTTON4_PRESSED)trainer_scroll-=3;if(event.bstate&BUTTON5_PRESSED)trainer_scroll+=3;}continue;}if(key=='q'||key=='Q')break;if(key==' ')paused=!paused;if(key=='i'||key=='I'){int was_paused=paused;paused=1;show_inference_diagnostics(&net,data,len,validation,validation_len,val_loss,ckpt);paused=was_paused;last_draw=now_s();}if(key==KEY_UP)net.lr=fminf(net.lr*1.15f,0.05f);if(key==KEY_DOWN)net.lr=fmaxf(net.lr/1.15f,0.000001f);if(key=='s'||key=='S'){if(save_checkpoint(&net,ckpt))beep();else{last_saved=net.updates;save_error=0;}}if(key=='e'||key=='E'){if(export_model(&net,out))beep();}
-  if(!paused){if(cursor+net.seq+1>=train_len)cursor=0;train_chunk(&net,data,train_len,cursor);cursor+=net.seq;if(net.loss_ema<best)best=net.loss_ema;if(save_every&&net.updates-last_saved>=save_every){if(save_checkpoint(&net,ckpt)==0){last_saved=net.updates;save_error=0;}else save_error=1;}}
+ setlocale(LC_ALL,"");initscr();cbreak();noecho();keypad(stdscr,TRUE);nodelay(stdscr,TRUE);curs_set(0);(void)mousemask(ALL_MOUSE_EVENTS,NULL);signal(SIGINT,on_signal);signal(SIGTERM,on_signal);double begin=now_s(),last_draw=begin,last_adapt=begin;uint64_t last_tokens=net.tokens,adapt_tokens=net.tokens,last_adapt_update=net.updates;double tps=0,best=net.loss_ema>0?net.loss_ema:1e30,previous_tps=0,previous_val=-1.0,previous_train=net.loss_ema,val_delta=0.0,train_delta=0.0,gap=val_loss>=0?val_loss-net.loss_ema:0.0;unsigned divergent_checks=0,auto_lr_count=0;int overfit_state=0,paused=0,auto_lr_active=0;float auto_lr_old=0.0f;uint64_t last_auto_lr_update=0;size_t cursor=0;uint64_t last_saved=net.updates,last_eval_request=net.updates,last_goal_update=net.updates;int save_error=0,goal_save_error=0;unsigned goal_saved_index=0;if(validation)(void)start_validation(&net,validation,validation_len);while(!stop_requested&&(!max_updates||net.updates<max_updates)){int key=getch();if(key==KEY_MOUSE){MEVENT event;if(getmouse(&event)==OK){if(event.bstate&BUTTON4_PRESSED)trainer_scroll-=3;if(event.bstate&BUTTON5_PRESSED)trainer_scroll+=3;}continue;}if(key=='q'||key=='Q')break;if(key==' ')paused=!paused;if(key=='i'||key=='I'){int was_paused=paused;paused=1;show_inference_diagnostics(&net,data,len,validation,validation_len,val_loss,ckpt);paused=was_paused;last_draw=now_s();}if(key==KEY_UP)net.lr=fminf(net.lr*1.15f,0.05f);if(key==KEY_DOWN)net.lr=fmaxf(net.lr/1.15f,0.000001f);if(key=='s'||key=='S'){if(save_checkpoint(&net,ckpt))beep();else{last_saved=net.updates;save_error=0;}}if(key=='e'||key=='E'){if(export_model(&net,out))beep();}
+  if(!paused){if(cursor+net.seq+1>=train_len)cursor=0;train_chunk(&net,data,train_len,cursor);cursor+=net.seq;if(net.loss_ema<best)best=net.loss_ema;for(unsigned gi=0;gi<goals.count;gi++){uint64_t target=goals.goals[gi].updates;if(last_goal_update<target&&net.updates>=target){if(save_goal_checkpoint(&net,ckpt,&goals.goals[gi],gi)==0){goal_saved_index=gi+1u;goal_save_error=0;}else goal_save_error=1;}}last_goal_update=net.updates;if(save_every&&net.updates-last_saved>=save_every){if(save_checkpoint(&net,ckpt)==0){last_saved=net.updates;save_error=0;}else save_error=1;}}
   if(validation){
    double cv,ct;
    if(take_validation(&cv,&ct)&&cv>=0){
