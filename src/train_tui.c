@@ -49,27 +49,6 @@ static int load_goal_config(const char*path,GoalConfig*g){
  fclose(f);for(unsigned i=0;i<g->count;i++){if(!g->goals[i].updates)g->goals[i].updates=(uint64_t)(i+1u)*5000u;if(!g->goals[i].title[0])snprintf(g->goals[i].title,GOAL_TITLE,"Training milestone %u",i+1u);if(!g->goals[i].description[0])snprintf(g->goals[i].description,GOAL_DESC,"Continue monitoring training and validation loss.");}return 0;
 }
 static unsigned current_goal(const GoalConfig*g,uint64_t updates){for(unsigned i=0;i<g->count;i++)if(updates<g->goals[i].updates)return i;return g->count;}
-static int goal_checkpoint_path(const char*base,const TrainingGoal*g,unsigned index,char*out,size_t cap){
-    char stem[512];snprintf(stem,sizeof stem,"%s",base);
-    char*slash=strrchr(stem,'/');char*dot=strrchr(slash?slash+1:stem,'.');
-    if(dot)*dot='\\0';
-    char slug[80];size_t j=0;
-    for(const unsigned char*p=(const unsigned char*)g->title;*p&&j<sizeof slug-1;p++){
-        if(isalnum(*p))slug[j++]=(char)tolower(*p);
-        else if(j&&slug[j-1]!='-')slug[j++]='-';
-    }
-    while(j&&slug[j-1]=='-')j--;
-    if(!j){memcpy(slug,"milestone",9);j=9;}slug[j]='\\0';
-    int n=snprintf(out,cap,"%s.goal-%02u-%s-%llu.ckpt",stem,index+1u,slug,(unsigned long long)g->updates);
-    return n>0&&(size_t)n<cap?0:-1;
-}
-static int save_goal_checkpoint(Net*n,const char*base,const TrainingGoal*g,unsigned index){
-    char path[PATH_MAX];
-    if(goal_checkpoint_path(base,g,index,path,sizeof path))return -1;
-    return save_checkpoint(n,path);
-}
-
-
 typedef struct {
     unsigned h, seq;
     float lr;
@@ -164,6 +143,27 @@ static void train_chunk(Net*n,const unsigned char*data,size_t len,size_t start){
 typedef struct {char magic[8];uint32_t version,h,vocab;uint64_t tokens,updates;float lr;double loss_ema;} CheckHeader;
 static int atomic_write(const char*path,const void*data,size_t bytes){char tmp[1024];if(snprintf(tmp,sizeof tmp,"%s.tmp.%ld",path,(long)getpid())>=(int)sizeof tmp)return -1;int fd=open(tmp,O_WRONLY|O_CREAT|O_TRUNC,0600);if(fd<0)return -1;const char*p=data;size_t left=bytes;while(left){ssize_t n=write(fd,p,left);if(n<=0){close(fd);unlink(tmp);return -1;}p+=n;left-=(size_t)n;}int ok=fsync(fd)==0&&close(fd)==0&&rename(tmp,path)==0;if(!ok)unlink(tmp);return ok?0:-1;}
 static int save_checkpoint(Net*n,const char*path){size_t count=params_count(n->h),bytes=sizeof(CheckHeader)+count*sizeof(float);unsigned char*buf=malloc(bytes);if(!buf)return -1;CheckHeader h={{0},1,n->h,V,n->tokens,n->updates,n->lr,n->loss_ema};memcpy(h.magic,"A53CKP1",7);memcpy(buf,&h,sizeof h);float*dst=(float*)(buf+sizeof h);size_t vh=(size_t)V*n->h,hh=(size_t)n->h*n->h;const float*src[]={n->E,n->Wx,n->Wh,n->Wo,n->bh,n->bo};size_t cnt[]={vh,hh,hh,vh,n->h,V};for(int i=0;i<6;i++){memcpy(dst,src[i],cnt[i]*sizeof(float));dst+=cnt[i];}int r=atomic_write(path,buf,bytes);free(buf);return r;}
+static int goal_checkpoint_path(const char*base,const TrainingGoal*g,unsigned index,char*out,size_t cap){
+    char stem[512];snprintf(stem,sizeof stem,"%s",base);
+    char*slash=strrchr(stem,'/');char*dot=strrchr(slash?slash+1:stem,'.');
+    if(dot)*dot='\0';
+    char slug[80];size_t j=0;
+    for(const unsigned char*p=(const unsigned char*)g->title;*p&&j<sizeof slug-1;p++){
+        if(isalnum(*p))slug[j++]=(char)tolower(*p);
+        else if(j&&slug[j-1]!='-')slug[j++]='-';
+    }
+    while(j&&slug[j-1]=='-')j--;
+    if(!j){memcpy(slug,"milestone",9);j=9;}slug[j]='\0';
+    int n=snprintf(out,cap,"%s.goal-%02u-%s-%llu.ckpt",stem,index+1u,slug,(unsigned long long)g->updates);
+    return n>0&&(size_t)n<cap?0:-1;
+}
+static int save_goal_checkpoint(Net*n,const char*base,const TrainingGoal*g,unsigned index){
+    char path[PATH_MAX];
+    if(goal_checkpoint_path(base,g,index,path,sizeof path))return -1;
+    return save_checkpoint(n,path);
+}
+
+
 static int load_checkpoint(Net*n,const char*path){FILE*f=fopen(path,"rb");if(!f)return -1;CheckHeader h;if(fread(&h,sizeof h,1,f)!=1||memcmp(h.magic,"A53CKP1",7)||h.version!=1||h.h!=n->h||h.vocab!=V){fclose(f);return -1;}size_t vh=(size_t)V*n->h,hh=(size_t)n->h*n->h;float*dst[]={n->E,n->Wx,n->Wh,n->Wo,n->bh,n->bo};size_t cnt[]={vh,hh,hh,vh,n->h,V};for(int i=0;i<6;i++)if(fread(dst[i],sizeof(float),cnt[i],f)!=cnt[i]){fclose(f);return -1;}int extra=fgetc(f);fclose(f);if(extra!=EOF)return -1;n->tokens=h.tokens;n->updates=h.updates;n->lr=h.lr;n->loss_ema=h.loss_ema;return 0;}
 static int export_model(Net*n,const char*path){size_t h=n->h,v=V,mat=v*h+h*h+h*h+v*h,bytes=sizeof(A53RHeader)+mat+(h+v)*sizeof(float);unsigned char*buf=calloc(1,bytes);if(!buf)return -1;A53RHeader hd={{0},A53R_VERSION,n->h,V,0,1,1,1,1};memcpy(hd.magic,A53R_MAGIC,7);memcpy(buf,&hd,sizeof hd);int8_t*q=(int8_t*)(buf+sizeof hd);const float*src[]={n->E,n->Wx,n->Wh,n->Wo};size_t cnt[]={v*h,h*h,h*h,v*h};float*scales[]={&hd.emb_scale,&hd.wx_scale,&hd.wh_scale,&hd.out_scale};for(int m=0;m<4;m++){float mx=0;for(size_t i=0;i<cnt[m];i++)if(fabsf(src[m][i])>mx)mx=fabsf(src[m][i]);*scales[m]=mx>0?mx/127.0f:1.0f/127.0f;for(size_t i=0;i<cnt[m];i++){long z=lroundf(src[m][i]/(*scales[m]));if(z>127)z=127;if(z< -127)z=-127;q[i]=(int8_t)z;}q+=cnt[m];}memcpy(buf,&hd,sizeof hd);float*b=(float*)q;memcpy(b,n->bh,h*sizeof(float));memcpy(b+h,n->bo,v*sizeof(float));int r=atomic_write(path,buf,bytes);free(buf);return r;}
 static double read_mem_kb(const char*key){FILE*f=fopen("/proc/self/status","r");if(!f)return 0;char line[256],name[64];double val=0;while(fgets(line,sizeof line,f)){if(sscanf(line,"%63s %lf",name,&val)==2&&strcmp(name,key)==0){fclose(f);return val;}}fclose(f);return 0;}
