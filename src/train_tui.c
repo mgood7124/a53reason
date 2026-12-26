@@ -237,7 +237,6 @@ static void generated_stats(const unsigned char *p,size_t n,unsigned *unique,dou
     unsigned seen[256]={0},run=0,best=0,prev=256;
     for(size_t i=0;i<n;i++){
         seen[p[i]]=1;
-        if(p[i]==' '){} 
         if((unsigned)p[i]==prev)run++;else{prev=p[i];run=1;}
         if(run>best)best=run;
     }
