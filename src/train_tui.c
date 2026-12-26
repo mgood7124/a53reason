@@ -113,10 +113,104 @@ static double free_ram_mb(void){return meminfo_mb("MemFree:");}
 static double used_ram_mb(void){double t=total_ram_mb(),a=available_mem_mb();return t>=0&&a>=0?t-a:-1;}
 static double used_swap_mb(void){double t=total_swap_mb(),f=available_swap_mb();return t>=0&&f>=0?t-f:-1;}
 static double cpu_pressure(void){FILE*f=fopen("/proc/pressure/cpu","r");if(!f)return -1;char line[256];double v=-1;while(fgets(line,sizeof line,f))if(sscanf(line,"some avg10=%lf",&v)==1)break;fclose(f);return v;}
+
+static uint32_t infer_rng=0x91A53B7Du;
+static unsigned infer_sample(const float *logits,unsigned n,float temperature){
+    float mx=logits[0];
+    for(unsigned i=1;i<n;i++)if(logits[i]>mx)mx=logits[i];
+    double total=0.0;
+    for(unsigned i=0;i<n;i++)total+=exp((double)(logits[i]-mx)/temperature);
+    infer_rng^=infer_rng<<13;infer_rng^=infer_rng>>17;infer_rng^=infer_rng<<5;
+    double pick=((double)infer_rng/4294967296.0)*total;
+    for(unsigned i=0;i<n;i++){
+        pick-=exp((double)(logits[i]-mx)/temperature);
+        if(pick<=0.0)return i;
+    }
+    return n-1;
+}
+static int infer_live(Net*n,const char*prompt,unsigned steps,float temperature,
+                      unsigned char*out,size_t cap){
+    if(!n||!prompt||!out||cap<2||temperature<=0.0f)return -1;
+    unsigned h=n->h;
+    float*mem=calloc((size_t)h*3u+V,sizeof(float));
+    if(!mem)return -1;
+    float*state=mem,*next=state+h,*tmp=next+h,*logits=tmp+h;
+    const unsigned char*p=(const unsigned char*)prompt;
+    while(*p){
+        unsigned token=*p++;
+        const float*e=n->E+(size_t)token*h;
+        for(unsigned i=0;i<h;i++)tmp[i]=e[i];
+        for(unsigned i=0;i<h;i++){
+            float a=0.0f,b=0.0f;
+            for(unsigned j=0;j<h;j++){
+                a+=n->Wx[(size_t)i*h+j]*tmp[j];
+                b+=n->Wh[(size_t)i*h+j]*state[j];
+            }
+            next[i]=tanhf(a+b+n->bh[i]);
+        }
+        memcpy(state,next,(size_t)h*sizeof(float));
+    }
+    size_t used=0;
+    for(unsigned step=0;step<steps&&used+1<cap;step++){
+        for(unsigned k=0;k<V;k++){
+            float z=n->bo[k];
+            for(unsigned j=0;j<h;j++)z+=n->Wo[(size_t)k*h+j]*state[j];
+            logits[k]=z;
+        }
+        unsigned token=infer_sample(logits,V,temperature);
+        out[used++]=(unsigned char)token;
+        const float*e=n->E+(size_t)token*h;
+        for(unsigned i=0;i<h;i++)tmp[i]=e[i];
+        for(unsigned i=0;i<h;i++){
+            float a=0.0f,b=0.0f;
+            for(unsigned j=0;j<h;j++){
+                a+=n->Wx[(size_t)i*h+j]*tmp[j];
+                b+=n->Wh[(size_t)i*h+j]*state[j];
+            }
+            next[i]=tanhf(a+b+n->bh[i]);
+        }
+        memcpy(state,next,(size_t)h*sizeof(float));
+    }
+    out[used]=0;
+    free(mem);
+    return (int)used;
+}
+static void safe_display(const unsigned char*src,size_t len,char*dst,size_t cap){
+    size_t used=0;
+    for(size_t i=0;i<len&&used+1<cap;i++){
+        unsigned char c=src[i];
+        if(c=='\n'||c=='\r'||c=='\t'||(c>=32&&c<127))dst[used++]=(char)c;
+        else if(c>=128)dst[used++]=(char)c;
+        else dst[used++]='.';
+    }
+    dst[used]='\0';
+}
+static void inference_ui(Net*n){
+    char prompt[256]={0},shown_prompt[256],shown_output[512];
+    unsigned char generated[257];
+    int rows,cols;
+    nodelay(stdscr,FALSE);echo();curs_set(1);
+    erase();getmaxyx(stdscr,rows,cols);
+    if(rows>0)mvaddnstr(0,2,"A53Reason :: LIVE INFERENCE (current training weights)",cols>4?cols-4:1);
+    if(rows>2)mvaddnstr(2,2,"Enter prompt (max 255 bytes), then press Enter:",cols>4?cols-4:1);
+    if(rows>3){move(3,2);clrtoeol();addstr("> ");(void)getnstr(prompt,(int)sizeof(prompt)-1);}
+    noecho();curs_set(0);
+    int count=infer_live(n,prompt,256u,0.8f,generated,sizeof generated);
+    safe_display((const unsigned char*)prompt,strlen(prompt),shown_prompt,sizeof shown_prompt);
+    if(count>=0)safe_display(generated,(size_t)count,shown_output,sizeof shown_output);
+    else (void)snprintf(shown_output,sizeof shown_output,"Inference failed: unable to allocate working memory.");
+    erase();getmaxyx(stdscr,rows,cols);
+    if(rows>0)mvaddnstr(0,2,"A53Reason :: LIVE INFERENCE",cols>4?cols-4:1);
+    if(rows>2){mvaddnstr(2,2,"Prompt:",cols>4?cols-4:1);move(3,2);addnstr(shown_prompt,cols>4?cols-4:1);}
+    if(rows>5){mvaddnstr(5,2,"Completion (256 tokens max, temperature 0.8):",cols>4?cols-4:1);move(6,2);addnstr(shown_output,cols>4?cols-4:1);}
+    if(rows>rows-2&&rows>1)mvaddnstr(rows-2,2,"Press any key to return to training.",cols>4?cols-4:1);
+    refresh();(void)getch();nodelay(stdscr,TRUE);
+}
+
 static void draw(Net*n,double elapsed,double tps,double best,double progress,int paused,const char*file,const char*ckpt,const char*out){int rows,cols;getmaxyx(stdscr,rows,cols);erase();attron(A_BOLD);mvaddnstr(0,0," A53Reason :: TINY-RNN TRAINER ",cols-1);attroff(A_BOLD);mvhline(1,0,ACS_HLINE,cols);mvprintw(2,2,"Corpus: %.100s",file);mvprintw(3,2,"%s [q]uit [space]pause [+/-] LR [s]ave [e]xport",paused?"PAUSED":"TRAINING");mvprintw(5,2,"Elapsed       %9.1f s",elapsed);mvprintw(6,2,"Tokens        %llu",(unsigned long long)n->tokens);mvprintw(7,2,"Updates       %llu",(unsigned long long)n->updates);mvprintw(8,2,"Throughput    %9.1f tokens/s",tps);mvprintw(9,2,"Loss / EMA    %.4f / %.4f",n->loss,n->loss_ema);mvprintw(10,2,"Best EMA      %.4f",best);mvprintw(11,2,"Gradient L2   %.3f (clip 5)",n->grad_norm);mvprintw(12,2,"LR / shape    %.6f  hidden=%u BPTT=%u",n->lr,n->h,n->seq);double mt=total_ram_mb(),mu=used_ram_mb(),ma=available_mem_mb(),st=total_swap_mb(),su=used_swap_mb(),sf=available_swap_mb();if(mt>=0&&ma>=0)mvprintw(13,2,"RAM used/avail %.0f / %.0f of %.0f MiB",mu,ma,mt);else mvprintw(13,2,"RAM RSS/avail  %.1f / unavailable MiB",read_mem_kb("VmRSS:")/1024.0);if(st>=0&&sf>=0)mvprintw(14,2,"Swap used/free %.0f / %.0f of %.0f MiB",su,sf,st);else mvprintw(14,2,"Swap           unavailable");double cp=cpu_pressure();if(cp>=0)mvprintw(15,2,"CPU pressure   %.1f%% avg10",cp);else mvprintw(15,2,"CPU pressure   unavailable (kernel interface)");mvprintw(16,2,"Compute        fwd %.1fs / bwd %.1fs",n->forward_s,n->backward_s);int bw=cols>12?cols-12:1,fill=(int)(progress*bw);mvprintw(17,2,"Corpus pass");mvaddch(18,2,'[');for(int i=0;i<bw-2;i++)addch(i<fill?'#':'-');addch(']');if(rows>21){mvhline(20,0,ACS_HLINE,cols);mvprintw(21,2,"Checkpoint: %.45s  Export: %.45s",ckpt,out);mvaddnstr(22,2,"60 Hz display cap; training runs continuously between refreshes.",cols-4);}refresh();}
 int main(int argc,char**argv){const char*path=NULL,*ckpt="a53reason.ckpt",*out="model.a53r",*resume=NULL;unsigned hidden=32,seq=16;uint64_t max_updates=0,save_every=500;int autosize=0,profile=0;double memory_budget_mb=256.0;for(int i=1;i<argc;i++){if(!strcmp(argv[i],"--data")&&i+1<argc)path=argv[++i];else if(!strcmp(argv[i],"--hidden")&&i+1<argc)hidden=(unsigned)atoi(argv[++i]);else if(!strcmp(argv[i],"--seq")&&i+1<argc)seq=(unsigned)atoi(argv[++i]);else if(!strcmp(argv[i],"--updates")&&i+1<argc)max_updates=strtoull(argv[++i],NULL,10);else if(!strcmp(argv[i],"--checkpoint")&&i+1<argc)ckpt=argv[++i];else if(!strcmp(argv[i],"--output")&&i+1<argc)out=argv[++i];else if(!strcmp(argv[i],"--resume")&&i+1<argc)resume=argv[++i];else if(!strcmp(argv[i],"--save-every")&&i+1<argc)save_every=strtoull(argv[++i],NULL,10);else if(!strcmp(argv[i],"--auto-seq"))autosize=1;else if(!strcmp(argv[i],"--memory-budget")&&i+1<argc)memory_budget_mb=strtod(argv[++i],NULL);else if(!strcmp(argv[i],"--profile"))profile=1;else{fprintf(stderr,"Usage: %s --data corpus [--hidden N] [--seq N] [--auto-seq] [--memory-budget MiB] [--updates N] [--checkpoint file] [--resume file] [--save-every N] [--output model.a53r] [--profile]\n",argv[0]);return 2;}}
  if(!path){fprintf(stderr,"--data corpus.txt is required\n");return 2;}if(memory_budget_mb<64.0||memory_budget_mb>1048576.0){fprintf(stderr,"--memory-budget must be between 64 and 1048576 MiB\\n");return 2;}if(autosize){double mb=available_mem_mb(),sw=available_swap_mb();double headroom=mb-memory_budget_mb;seq=(headroom>256.0&&(sw<0||sw>128.0))?32:headroom>96.0?16:8;}FILE*f=fopen(path,"rb");if(!f){perror(path);return 1;}if(fseek(f,0,SEEK_END)){fclose(f);return 1;}long sz=ftell(f);rewind(f);if(sz<2||sz>64*1024*1024){fprintf(stderr,"Corpus must be 2 bytes to 64 MiB\n");fclose(f);return 1;}unsigned char*data=malloc((size_t)sz);if(!data){fclose(f);return 1;}size_t len=fread(data,1,(size_t)sz,f);fclose(f);if(len<=(size_t)seq){fprintf(stderr,"Corpus too short: need at least %u bytes for BPTT=%u (got %zu). Lower --seq or provide a longer corpus.\n",seq+1,seq,len);free(data);return 2;}Net net;if(alloc_net(&net,hidden,seq)){fprintf(stderr,"allocation failed\n");free(data);return 1;}if(resume&&load_checkpoint(&net,resume)){fprintf(stderr,"Cannot load checkpoint (hidden size must match)\n");free_net(&net);free(data);return 1;}
- setlocale(LC_ALL,"");initscr();cbreak();noecho();keypad(stdscr,TRUE);nodelay(stdscr,TRUE);curs_set(0);signal(SIGINT,on_signal);signal(SIGTERM,on_signal);double begin=now_s(),last_draw=begin,last_adapt=begin;uint64_t last_tokens=net.tokens,adapt_tokens=net.tokens,last_adapt_update=net.updates;double tps=0,best=net.loss_ema>0?net.loss_ema:1e30,previous_tps=0;int paused=0;size_t cursor=0;uint64_t last_saved=net.updates;while(!stop_requested&&(!max_updates||net.updates<max_updates)){int key=getch();if(key=='q'||key=='Q')break;if(key==' ')paused=!paused;if(key=='+'||key=='=')net.lr=fminf(net.lr*1.15f,0.05f);if(key=='-'||key=='_')net.lr=fmaxf(net.lr/1.15f,0.000001f);if(key=='s'||key=='S'){if(save_checkpoint(&net,ckpt))beep();else last_saved=net.updates;}if(key=='e'||key=='E'){if(export_model(&net,out))beep();}
+ setlocale(LC_ALL,"");initscr();cbreak();noecho();keypad(stdscr,TRUE);nodelay(stdscr,TRUE);curs_set(0);signal(SIGINT,on_signal);signal(SIGTERM,on_signal);double begin=now_s(),last_draw=begin,last_adapt=begin;uint64_t last_tokens=net.tokens,adapt_tokens=net.tokens,last_adapt_update=net.updates;double tps=0,best=net.loss_ema>0?net.loss_ema:1e30,previous_tps=0;int paused=0;size_t cursor=0;uint64_t last_saved=net.updates;while(!stop_requested&&(!max_updates||net.updates<max_updates)){int key=getch();if(key=='q'||key=='Q')break;if(key==' ')paused=!paused;if(key=='i'||key=='I'){int was_paused=paused;paused=1;inference_ui(&net);paused=was_paused;last_draw=now_s();}if(key=='+'||key=='=')net.lr=fminf(net.lr*1.15f,0.05f);if(key=='-'||key=='_')net.lr=fmaxf(net.lr/1.15f,0.000001f);if(key=='s'||key=='S'){if(save_checkpoint(&net,ckpt))beep();else last_saved=net.updates;}if(key=='e'||key=='E'){if(export_model(&net,out))beep();}
   if(!paused){if(cursor+net.seq+1>=len)cursor=0;train_chunk(&net,data,len,cursor);cursor+=net.seq;if(net.loss_ema<best)best=net.loss_ema;if(save_every&&net.updates-last_saved>=save_every){(void)save_checkpoint(&net,ckpt);last_saved=net.updates;}}
   double now=now_s();if(now-last_adapt>2.0){double current=(double)(net.tokens-adapt_tokens)/(now-last_adapt);if(autosize&&net.updates-last_adapt_update>=256){unsigned next=net.seq;if(previous_tps>0&&current<previous_tps*0.90&&next>8)next=next>16?16:8;else if((previous_tps==0||current>previous_tps*1.05)&&next<MAX_SEQ&&available_mem_mb()>memory_budget_mb+96.0&&(available_swap_mb()<0||available_swap_mb()>128.0))next=next<16?16:32;if(next!=net.seq)(void)resize_seq(&net,next);}previous_tps=current;adapt_tokens=net.tokens;last_adapt_update=net.updates;last_adapt=now;}
   if(now-last_draw>=1.0/60.0){tps=(double)(net.tokens-last_tokens)/(now-last_draw);draw(&net,now-begin,tps,best,(double)cursor/(double)len,paused,path,ckpt,out);last_tokens=net.tokens;last_draw=now;}}
