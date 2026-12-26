@@ -26,7 +26,7 @@ For Cortex-A53 tuning: `make clean && make ARCH_CFLAGS=-mcpu=cortex-a53`.
 
 ## Trainer
 
-Run `./a53train --data corpus.txt --hidden 32 --seq 16`. The corpus must contain at least `seq + 1` bytes; the trainer now rejects shorter input rather than spinning without updates. The trainer includes atomic float checkpoints, resume, int8 A53R export, optional adaptive sequence length, profiling, resource telemetry, and a validation-based overfit monitor with conservative automatic learning-rate reduction. Press `i` during training for inference diagnostics: fixed repeatable prompts, greedy-versus-sampled output, top next-byte probabilities, corpus byte-frequency context, and current validation loss. See [docs/TRAINING.md](docs/TRAINING.md).
+Run `./a53train --data corpus-replacement.txt --hidden 32 --seq 16`. The corpus must contain at least `seq + 1` bytes; the trainer now rejects shorter input rather than spinning without updates. The trainer includes atomic float checkpoints, resume, int8 A53R export, optional adaptive sequence length, profiling, resource telemetry, and a validation-based overfit monitor with conservative automatic learning-rate reduction. Press `i` during training for inference diagnostics: fixed repeatable prompts, greedy-versus-sampled output, top next-byte probabilities, corpus byte-frequency context, and current validation loss. See [docs/TRAINING.md](docs/TRAINING.md).
 
 ## Inference
 
