@@ -207,22 +207,22 @@ static int draw_wrapped(int y,int x,int width,int max_lines,const char *text){
     const char *p=text;
     int used=0;
     while(*p&&used<max_lines){
-        while(*p==' '||*p=='\\t')p++;
-        if(*p=='\\n'){p++;used++;continue;}
+        while(*p==' '||*p=='\t')p++;
+        if(*p=='\n'){p++;used++;continue;}
         if(!*p)break;
         int n=0,last_space=-1;
-        while(p[n]&&p[n]!='\\n'&&n<width){
+        while(p[n]&&p[n]!='\n'&&n<width){
             if(p[n]==' ')last_space=n;
             n++;
         }
-        if(p[n]&&p[n]!='\\n'&&n==width&&last_space>0)n=last_space;
+        if(p[n]&&p[n]!='\n'&&n==width&&last_space>0)n=last_space;
         if(n<=0)break;
-        memcpy(line,p,(size_t)n);line[n]='\\0';
+        memcpy(line,p,(size_t)n);line[n]='\0';
         mvaddnstr(y+used,x,line,n);
         used++;
         p+=n;
-        while(*p==' '||*p=='\\t')p++;
-        if(*p=='\\n')p++;
+        while(*p==' '||*p=='\t')p++;
+        if(*p=='\n')p++;
     }
     return used;
 }
