@@ -52,7 +52,7 @@ case "${1:-help}" in
         need_file "${DATA:-corpus.txt}"
         set -- ./a53train --data "${DATA:-corpus.txt}" --hidden "${HIDDEN:-32}" --auto-seq \
             --checkpoint "${CHECKPOINT:-a53reason.ckpt}" --save-every "${SAVE_EVERY:-500}" \
-            --output "${MODEL:-model.a53r}" --profile
+            --output "${MODEL:-model.a53r}" --optimizer "${OPTIMIZER:-adamw}" --profile
         if [ -n "${SEQ:-}" ]; then set -- "$@" --seq "$SEQ"; fi
         if [ -n "${UPDATES:-}" ]; then set -- "$@" --updates "$UPDATES"; fi
         exec "$@"
@@ -62,7 +62,7 @@ case "${1:-help}" in
         need_file "${CHECKPOINT:-a53reason.ckpt}"
         set -- ./a53train --data "${DATA:-corpus.txt}" --hidden "${HIDDEN:-32}" --auto-seq \
             --resume "${CHECKPOINT:-a53reason.ckpt}" --checkpoint "${CHECKPOINT:-a53reason.ckpt}" \
-            --save-every "${SAVE_EVERY:-500}" --output "${MODEL:-model.a53r}" --profile
+            --save-every "${SAVE_EVERY:-500}" --output "${MODEL:-model.a53r}" --optimizer "${OPTIMIZER:-adamw}" --profile
         if [ -n "${SEQ:-}" ]; then set -- "$@" --seq "$SEQ"; fi
         if [ -n "${UPDATES:-}" ]; then set -- "$@" --updates "$UPDATES"; fi
         exec "$@"
