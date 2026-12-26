@@ -346,19 +346,6 @@ static int take_validation(double*r,double*t){
 }
 static int validation_busy(void){pthread_mutex_lock(&eval_mutex);int busy=eval_running;pthread_mutex_unlock(&eval_mutex);return busy;}
 static uint32_t infer_rng=0x91A53B7Du;
-static unsigned infer_sample(const float *logits,unsigned n,float temperature){
-    float mx=logits[0];
-    for(unsigned i=1;i<n;i++)if(logits[i]>mx)mx=logits[i];
-    double total=0.0;
-    for(unsigned i=0;i<n;i++)total+=exp((double)(logits[i]-mx)/temperature);
-    infer_rng^=infer_rng<<13;infer_rng^=infer_rng>>17;infer_rng^=infer_rng<<5;
-    double pick=((double)infer_rng/4294967296.0)*total;
-    for(unsigned i=0;i<n;i++){
-        pick-=exp((double)(logits[i]-mx)/temperature);
-        if(pick<=0.0)return i;
-    }
-    return n-1;
-}
 /* Top-k + nucleus sampling with a short-window repetition penalty.  This is
  * diagnostic decoding only; it never changes training or validation loss. */
 static unsigned infer_sample_filtered(const float *logits,unsigned n,float temperature,
