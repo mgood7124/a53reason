@@ -34,10 +34,15 @@ static void matvec(const int8_t *w, const float *x, float *y,
         y[r]=sum*scale;
     }
 }
-static unsigned argmax(const float *x, unsigned n) {
-    unsigned best=0;
-    for(unsigned i=1;i<n;i++) if(x[i]>x[best]) best=i;
-    return best;
+static uint32_t sample_rng=0xA53B91E7u;
+static unsigned choose_token(const float *logits,unsigned n,float temperature) {
+    if(temperature<=0.0001f) { unsigned best=0; for(unsigned i=1;i<n;i++) if(logits[i]>logits[best]) best=i; return best; }
+    float mx=logits[0]; for(unsigned i=1;i<n;i++) if(logits[i]>mx) mx=logits[i];
+    double total=0.0; for(unsigned i=0;i<n;i++) total+=exp((double)((logits[i]-mx)/temperature));
+    sample_rng^=sample_rng<<13; sample_rng^=sample_rng>>17; sample_rng^=sample_rng<<5;
+    double pick=((double)sample_rng/4294967296.0)*total;
+    for(unsigned i=0;i<n;i++){ pick-=exp((double)((logits[i]-mx)/temperature)); if(pick<=0.0)return i; }
+    return n-1;
 }
 
 int a53r_run(const A53RModel *m, const char *prompt, unsigned steps,
@@ -60,7 +65,7 @@ int a53r_run(const A53RModel *m, const char *prompt, unsigned steps,
     for(unsigned step=0;step<steps && used+1<cap;step++) {
         matvec(m->wo,state,logits,v,h,m->header->out_scale);
         for(unsigned i=0;i<v;i++) logits[i]+=m->bo[i];
-        unsigned token=argmax(logits,v);
+        unsigned token=choose_token(logits,v,temperature);
         output[used++]=(char)token;
         const int8_t *e=m->emb+(size_t)token*h;
         for(unsigned i=0;i<h;i++) tmp[i]=(float)e[i]*m->header->emb_scale;
