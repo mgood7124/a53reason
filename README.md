@@ -30,6 +30,34 @@ Run `./a53train --data corpus.txt --hidden 32 --seq 16`. The corpus must contain
 
 Run `./run-inference.sh "your prompt"`. Generated tokens are bytes, not Unicode characters; default output escapes non-printable bytes as `\\xNN`. Use `HEX=1 ./run-inference.sh "prompt"` to inspect byte values, or `RAW=1` for unfiltered bytes. Set `TOKENS=200 TEMPERATURE=0.8` to tune generation. The CLI also supports `--temperature F`, `--hex`, and `--raw`. Temperature sampling is enabled by default; use `--temperature 0.0001` for effectively greedy selection.
 
+## Termux helper scripts
+
+The scripts directory provides a small workflow layer. They are POSIX shell scripts and can be run explicitly with `sh` (no executable-bit setup required):
+
+```sh
+git pull --ff-only
+sh scripts/a53.sh setup       # install packages and build
+sh scripts/a53.sh status      # inspect binaries, corpus, model and checkpoint
+sh scripts/doctor.sh          # prerequisite and artifact checks
+sh scripts/corpus-report.sh  # inspect corpus size and sample
+sh scripts/a53.sh train       # start a new training session
+sh scripts/a53.sh resume      # resume from the checkpoint
+sh scripts/a53.sh infer "hello there"
+sh scripts/a53.sh bench
+```
+
+The unified helper accepts environment overrides such as `UPDATES=5000`, `HIDDEN=32`, `SEQ=8`, `TOKENS=200`, and `TEMPERATURE=0.8`. For example:
+
+```sh
+UPDATES=5000 SEQ=8 sh scripts/a53.sh train
+TOKENS=200 TEMPERATURE=0.8 sh scripts/a53.sh infer "hello there"
+BENCH_STEPS=50000 sh scripts/a53.sh bench
+```
+
+`build` runs `make clean`, which removes the generated binaries as well as the model and checkpoint; use `sh scripts/a53.sh build` only when you intend to discard those generated artifacts. Prefer `make` for an ordinary rebuild because it preserves them.
+
+A diagnostic pass checks files and prerequisites, not whether the model has learned useful language. The current 4 KiB corpus is suitable for exercising the training pipeline, but is far too small to expect coherent general text. Loss falling is evidence of fitting the corpus, not proof of generalization. The benchmark reports recurrent matrix-vector steps per second, not generated tokens per second.
+
 ## Model format
 
 See [docs/FORMAT.md](docs/FORMAT.md). Matrices are row-major signed int8 with one float scale per matrix.
