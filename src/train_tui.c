@@ -150,19 +150,19 @@ static double eval_loss(Net*n,const unsigned char*data,size_t len){
  }
  free(mem);return count?loss/(double)count:-1.0;
 }
-typedef struct{Net net;const unsigned char*data;size_t len;double train_ema;uint64_t update;}EvalJob;
+typedef struct{Net net;const unsigned char*data;size_t len;double train_ema;}EvalJob;
 static pthread_mutex_t eval_mutex=PTHREAD_MUTEX_INITIALIZER;
 static int eval_running=0,eval_ready=0;
-static double eval_result=-1.0,eval_train_ema=0.0;static uint64_t eval_update=0;
+static double eval_result=-1.0,eval_train_ema=0.0;
 static void free_eval_job(EvalJob*j){free(j->net.E);free(j->net.Wx);free(j->net.Wh);free(j->net.Wo);free(j->net.bh);free(j->net.bo);free(j);}
 static void*eval_worker(void*arg){
  EvalJob*j=(EvalJob*)arg;double result=eval_loss(&j->net,j->data,j->len);
- pthread_mutex_lock(&eval_mutex);eval_result=result;eval_train_ema=j->train_ema;eval_update=j->update;eval_ready=1;eval_running=0;pthread_mutex_unlock(&eval_mutex);
+ pthread_mutex_lock(&eval_mutex);eval_result=result;eval_train_ema=j->train_ema;eval_ready=1;eval_running=0;pthread_mutex_unlock(&eval_mutex);
  free_eval_job(j);return NULL;
 }
 static int start_validation(Net*n,const unsigned char*data,size_t len){
  pthread_mutex_lock(&eval_mutex);if(eval_running||eval_ready){pthread_mutex_unlock(&eval_mutex);return 0;}eval_running=1;pthread_mutex_unlock(&eval_mutex);
- EvalJob*j=calloc(1,sizeof(*j));if(!j)goto fail;j->net.h=n->h;j->net.seq=n->seq;j->data=data;j->len=len;j->train_ema=n->loss_ema;j->update=n->updates;
+ EvalJob*j=calloc(1,sizeof(*j));if(!j)goto fail;j->net.h=n->h;j->net.seq=n->seq;j->data=data;j->len=len;j->train_ema=n->loss_ema;
  size_t vh=(size_t)V*n->h,hh=(size_t)n->h*n->h;
  #define SNAP(field,count) do{j->net.field=malloc((count)*sizeof(float));if(!j->net.field){free_eval_job(j);goto fail;}memcpy(j->net.field,n->field,(count)*sizeof(float));}while(0)
  SNAP(E,vh);SNAP(Wx,hh);SNAP(Wh,hh);SNAP(Wo,vh);SNAP(bh,n->h);SNAP(bo,V);
@@ -170,10 +170,10 @@ static int start_validation(Net*n,const unsigned char*data,size_t len){
  pthread_t thread;if(pthread_create(&thread,NULL,eval_worker,j)!=0){free_eval_job(j);goto fail;}(void)pthread_detach(thread);return 1;
 fail:pthread_mutex_lock(&eval_mutex);eval_running=0;pthread_mutex_unlock(&eval_mutex);return -1;
 }
-static int take_validation(double*r,double*t,uint64_t*u){
- pthread_mutex_lock(&eval_mutex);int ready=eval_ready;if(ready){*r=eval_result;*t=eval_train_ema;*u=eval_update;eval_ready=0;}pthread_mutex_unlock(&eval_mutex);return ready;
+static int take_validation(double*r,double*t){
+ pthread_mutex_lock(&eval_mutex);int ready=eval_ready;if(ready){*r=eval_result;*t=eval_train_ema;eval_ready=0;}pthread_mutex_unlock(&eval_mutex);return ready;
 }
-static int validation_busy(void){pthread_mutex_lock(&eval_mutex);int busy=eval_running||eval_ready;pthread_mutex_unlock(&eval_mutex);return busy;}
+static int validation_busy(void){pthread_mutex_lock(&eval_mutex);int busy=eval_running;pthread_mutex_unlock(&eval_mutex);return busy;}
 static uint32_t infer_rng=0x91A53B7Du;
 static unsigned infer_sample(const float *logits,unsigned n,float temperature){
     float mx=logits[0];
