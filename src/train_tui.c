@@ -29,6 +29,7 @@ typedef struct {
     float *state,*pre,*prob,*dh,*dhprev,*dpre;
     uint64_t tokens,updates;
     double loss,loss_ema,grad_norm,forward_s,backward_s;
+    double grad_E_norm,grad_Wx_norm,grad_Wh_norm,grad_Wo_norm,grad_bias_norm;
 } Net;
 static volatile sig_atomic_t stop_requested=0;
 static void on_signal(int sig){(void)sig;stop_requested=1;}
@@ -99,9 +100,11 @@ static void train_chunk(Net*n,const unsigned char*data,size_t len,size_t start){
         float*prev=n->dh+(size_t)t*h;for(unsigned j=0;j<h;j++){prev[j]+=n->dhprev[j];n->dhprev[j]=0;}
     }
     n->backward_s+=now_s()-tb;double norm2=0;size_t hh=(size_t)h*h,vh=(size_t)V*h;
-#define CL(g,c) for(size_t q=0;q<(c);q++)norm2+=(double)n->g[q]*n->g[q]
-    CL(gE,vh);CL(gWx,hh);CL(gWh,hh);CL(gWo,vh);CL(gbh,h);CL(gbo,V);
-#undef CL
+#define NORM(g,c,dst) do{double qsum=0.0;for(size_t q=0;q<(c);q++)qsum+=(double)n->g[q]*n->g[q];(dst)=sqrt(qsum);norm2+=qsum;}while(0)
+    NORM(gE,vh,n->grad_E_norm);NORM(gWx,hh,n->grad_Wx_norm);
+    NORM(gWh,hh,n->grad_Wh_norm);NORM(gWo,vh,n->grad_Wo_norm);
+    {double qsum=0.0;for(unsigned q=0;q<h;q++)qsum+=(double)n->gbh[q]*n->gbh[q];for(unsigned q=0;q<V;q++)qsum+=(double)n->gbo[q]*n->gbo[q];n->grad_bias_norm=sqrt(qsum);norm2+=qsum;}
+#undef NORM
     n->grad_norm=sqrt(norm2);float scale=n->grad_norm>5?5.0f/(float)n->grad_norm:1.0f,lr=n->lr*scale/(float)steps;
 #define UP(w,g,c) for(size_t q=0;q<(c);q++)n->w[q]-=lr*n->g[q]
     UP(E,gE,vh);UP(Wx,gWx,hh);UP(Wh,gWh,hh);UP(Wo,gWo,vh);UP(bh,gbh,h);UP(bo,gbo,V);
@@ -278,23 +281,46 @@ static double unigram_validation_loss(const unsigned char *train,size_t train_le
     }
     return loss/(double)(valid_len-1u);
 }
-static void context_sensitivity(Net*n,const char*prompt,double*mean_tv,unsigned*distinct_top){
-    const char*fixed[]={"A computer follows instructions","A useful explanation begins",
-                        "A network sends data","Learning improves when"};
-    float distributions[5][V];unsigned top[5]={0};
-    next_logits(n,prompt,distributions[0]);
-    for(unsigned i=0;i<4;i++)next_logits(n,fixed[i],distributions[i+1]);
-    for(unsigned i=0;i<5;i++)for(unsigned k=1;k<V;k++)
-        if(distributions[i][k]>distributions[i][top[i]])top[i]=k;
-    double sum=0.0;unsigned pairs=0;
-    for(unsigned i=0;i<5;i++)for(unsigned j=i+1;j<5;j++){
-        double tv=0.0;for(unsigned k=0;k<V;k++)
-            tv+=fabs((double)distributions[i][k]-(double)distributions[j][k]);
-        sum+=0.5*tv;pairs++;
+static void prompt_state(Net*n,const char*prompt,float*state){
+    unsigned h=n->h;float*next=calloc(h,sizeof(float));
+    memset(state,0,(size_t)h*sizeof(float));
+    if(!next)return;
+    const unsigned char*p=(const unsigned char*)prompt;
+    while(*p){
+        unsigned x=*p++;const float*e=n->E+(size_t)x*h;
+        for(unsigned i=0;i<h;i++){float z=n->bh[i];for(unsigned j=0;j<h;j++)z+=n->Wx[(size_t)i*h+j]*e[j]+n->Wh[(size_t)i*h+j]*state[j];next[i]=tanhf(z);}
+        memcpy(state,next,(size_t)h*sizeof(float));
     }
-    unsigned unique=0;
-    for(unsigned i=0;i<5;i++){int seen=0;for(unsigned j=0;j<i;j++)if(top[j]==top[i])seen=1;if(!seen)unique++;}
-    *mean_tv=pairs?sum/(double)pairs:0.0;*distinct_top=unique;
+    free(next);
+}
+static void context_sensitivity(Net*n,const char*prompt,double*mean_tv,
+                                unsigned*distinct_top,double*state_delta,
+                                double*state_rms){
+    const char*fixed[]={""," ","e","z","aaaaaaaa","zzzzzzzz",
+                        "The answer is","The question is"};
+    float states[9][MAX_H],distributions[9][V];unsigned top[9]={0};
+    prompt_state(n,prompt,states[0]);next_logits(n,prompt,distributions[0]);
+    for(unsigned i=0;i<8;i++){
+        prompt_state(n,fixed[i],states[i+1]);
+        next_logits(n,fixed[i],distributions[i+1]);
+    }
+    double tvsum=0.0,dsum=0.0,rms=0.0;unsigned pairs=0,unique=0;
+    for(unsigned i=0;i<9;i++){
+        double q=0.0;for(unsigned j=0;j<n->h;j++)q+=(double)states[i][j]*states[i][j];
+        rms+=sqrt(q/(double)n->h);
+        for(unsigned k=1;k<V;k++)if(distributions[i][k]>distributions[i][top[i]])top[i]=k;
+        for(unsigned j=0;j<i;j++){
+            double tv=0.0,d=0.0;
+            for(unsigned k=0;k<V;k++)tv+=fabs((double)distributions[i][k]-distributions[j][k]);
+            for(unsigned k=0;k<n->h;k++){double z=(double)states[i][k]-states[j][k];d+=z*z;}
+            tvsum+=0.5*tv;dsum+=sqrt(d/(double)n->h);pairs++;
+        }
+    }
+    for(unsigned i=0;i<9;i++){int seen=0;for(unsigned j=0;j<i;j++)if(top[j]==top[i])seen=1;if(!seen)unique++;}
+    *mean_tv=pairs?tvsum/(double)pairs:0.0;
+    *state_delta=pairs?dsum/(double)pairs:0.0;
+    *state_rms=rms/9.0;
+    *distinct_top=unique;
 }
 static void generated_stats(const unsigned char *p,size_t n,unsigned *unique,double *spaces,unsigned *longest){
     unsigned seen[256]={0},run=0,best=0,prev=256;
@@ -328,8 +354,8 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     int sn=infer_live(n,prompt,120u,0.8f,sampled,sizeof sampled,0);
     next_logits(n,prompt,probs);
     double baseline_loss=unigram_validation_loss(corpus,valid?((size_t)(valid-corpus)):len,valid,valid_len);
-    double context_tv=0.0;unsigned context_tops=0;
-    context_sensitivity(n,prompt,&context_tv,&context_tops);
+    double context_tv=0.0,state_delta=0.0,state_rms=0.0;unsigned context_tops=0;
+    context_sensitivity(n,prompt,&context_tv,&context_tops,&state_delta,&state_rms);
     for(size_t i=0;i<len;i++)freq[corpus[i]]++;
     unsigned order[V];for(unsigned i=0;i<V;i++)order[i]=i;
     for(unsigned i=0;i<8;i++)for(unsigned j=i+1;j<V;j++)if(probs[order[j]]>probs[order[i]]){unsigned t=order[i];order[i]=order[j];order[j]=t;}
@@ -359,12 +385,13 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     if(rows>13)mvprintw(13,2,"Diversity U/P/S: %u / %u / %u bytes",gu,pu,su);
     if(rows>14)mvprintw(14,2,"Space %% U/P/S: %.1f / %.1f / %.1f | max run: %u / %u / %u",gs,ps,ss,gl,pl,sl);
     if(rows>15)mvprintw(15,2,"Validation baseline: unigram %.4f | RNN %.4f | gain %+.4f",baseline_loss,val_loss,baseline_loss-val_loss);
-    if(rows>16)mvprintw(16,2,"Context sensitivity: mean TV %.3f | distinct top-1 %u/5",context_tv,context_tops);
-    if(rows>17)mvprintw(17,2,"Next-byte entropy %.2f bits | top-1 %.2f%% | top-5 %.1f%%",entropy,100.0*probs[order[0]],100.0*top5);
-    if(rows>19){
-        mvaddnstr(19,2,"Top next-byte predictions:",w);
+    if(rows>16)mvprintw(16,2,"Context probes: TV %.4f | top-1 %u/9 | state delta %.4f",context_tv,context_tops,state_delta);
+    if(rows>17)mvprintw(17,2,"Hidden state RMS %.4f | entropy %.2f bits | top-1 %.2f%%",state_rms,entropy,100.0*probs[order[0]]);
+    if(rows>18)mvprintw(18,2,"Grad norms E %.3g Wx %.3g Wh %.3g Wo %.3g bias %.3g",n->grad_E_norm,n->grad_Wx_norm,n->grad_Wh_norm,n->grad_Wo_norm,n->grad_bias_norm);
+    if(rows>20){
+        mvaddnstr(20,2,"Top next-byte predictions:",w);
         unsigned limit=rows>31?8u:rows>26?5u:3u;
-        for(unsigned i=0;i<limit&&20+(int)i<rows-5;i++){unsigned k=order[i];char label[80];if(k>=32&&k<127)snprintf(label,sizeof label,"  '%c'  %.2f%%",k,100.0f*probs[k]);else snprintf(label,sizeof label,"  0x%02X  %.2f%%",k,100.0f*probs[k]);mvaddnstr(20+(int)i,2,label,w);}
+        for(unsigned i=0;i<limit&&21+(int)i<rows-5;i++){unsigned k=order[i];char label[80];if(k>=32&&k<127)snprintf(label,sizeof label,"  '%c'  %.2f%%",k,100.0f*probs[k]);else snprintf(label,sizeof label,"  0x%02X  %.2f%%",k,100.0f*probs[k]);mvaddnstr(21+(int)i,2,label,w);}
     }
     if(rows>29){
         unsigned fo[V];for(unsigned i=0;i<V;i++)fo[i]=i;
