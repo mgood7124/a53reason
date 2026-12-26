@@ -25,15 +25,19 @@
 #define MAX_GOALS 8
 #define GOAL_TITLE 64
 #define GOAL_DESC 192
-typedef struct { uint64_t updates; char title[GOAL_TITLE], description[GOAL_DESC]; } TrainingGoal;
+typedef struct { uint64_t updates; double validation_target; char title[GOAL_TITLE], description[GOAL_DESC]; } TrainingGoal;
+static unsigned goal_streak[MAX_GOALS];
+static unsigned char goal_done[MAX_GOALS];
+#define GOAL_CONFIRMATIONS 3u
 typedef struct { uint64_t checkpoint_every; double target_validation; unsigned count; TrainingGoal goals[MAX_GOALS]; } GoalConfig;
 static char *trim_text(char*s){while(*s&&isspace((unsigned char)*s))s++;char*e=s+strlen(s);while(e>s&&isspace((unsigned char)e[-1]))*--e='\0';return s;}
 static void default_goals(GoalConfig*g){
- memset(g,0,sizeof(*g));g->checkpoint_every=500;g->target_validation=3.0002;g->count=4;
- g->goals[0].updates=5000;snprintf(g->goals[0].title,GOAL_TITLE,"Establish a learning trend");snprintf(g->goals[0].description,GOAL_DESC,"Training EMA should fall steadily. Automatic checkpoints protect progress; avoid changing several settings at once.");
- g->goals[1].updates=10000;snprintf(g->goals[1].title,GOAL_TITLE,"Check generalization");snprintf(g->goals[1].description,GOAL_DESC,"Validation should improve alongside training. A widening train/validation gap can signal overfitting.");
- g->goals[2].updates=20000;snprintf(g->goals[2].title,GOAL_TITLE,"Approach the unigram baseline");snprintf(g->goals[2].description,GOAL_DESC,"Compare RNN validation loss with the fixed unigram baseline. Lower is better; do not judge by training loss alone.");
- g->goals[3].updates=30000;snprintf(g->goals[3].title,GOAL_TITLE,"Beat the unigram baseline");snprintf(g->goals[3].description,GOAL_DESC,"Aim for validation loss below the configured target. Inspect generated text and preserve useful checkpoints.");
+ memset(g,0,sizeof(*g));memset(goal_streak,0,sizeof goal_streak);memset(goal_done,0,sizeof goal_done);g->checkpoint_every=500;g->target_validation=3.0002;g->count=5;
+ g->goals[0].updates=5000;g->goals[0].validation_target=3.10;snprintf(g->goals[0].title,GOAL_TITLE,"Establish useful sequence learning");snprintf(g->goals[0].description,GOAL_DESC,"Reach validation loss 3.10 or lower for three consecutive checks. Update count is a checkpoint, not completion.");
+ g->goals[1].updates=10000;g->goals[1].validation_target=3.07;snprintf(g->goals[1].title,GOAL_TITLE,"Improve generalization");snprintf(g->goals[1].description,GOAL_DESC,"Reach validation loss 3.07 or lower for three consecutive checks. Watch for validation deterioration.");
+ g->goals[2].updates=20000;g->goals[2].validation_target=3.04;snprintf(g->goals[2].title,GOAL_TITLE,"Close the baseline gap");snprintf(g->goals[2].description,GOAL_DESC,"Reach validation loss 3.04 or lower for three consecutive checks. Keep the validation split fixed.");
+ g->goals[3].updates=30000;g->goals[3].validation_target=3.02;snprintf(g->goals[3].title,GOAL_TITLE,"Approach the unigram baseline");snprintf(g->goals[3].description,GOAL_DESC,"Reach validation loss 3.02 or lower for three consecutive checks. This is a stretch objective, not a deadline.");
+ g->goals[4].updates=50000;g->goals[4].validation_target=3.00;snprintf(g->goals[4].title,GOAL_TITLE,"Beat the unigram baseline");snprintf(g->goals[4].description,GOAL_DESC,"Reach validation loss 3.00 or lower for three consecutive checks. Compare against a correctly measured unigram baseline.");
 }
 static int load_goal_config(const char*path,GoalConfig*g){
  default_goals(g);FILE*f=fopen(path,"r");if(!f)return errno==ENOENT?0:-1;char line[512];
@@ -42,13 +46,14 @@ static int load_goal_config(const char*path,GoalConfig*g){
   else if(!strcmp(k,"target_validation")){char*e=NULL;double x=strtod(v,&e);if(e!=v&&!*trim_text(e)&&isfinite(x)&&x>0)g->target_validation=x;}
   else{unsigned idx=0;char field[32]={0};if(sscanf(k,"goal%u.%31s",&idx,field)==2&&idx>0&&idx<=MAX_GOALS){TrainingGoal*t=&g->goals[idx-1];
    if(!strcmp(field,"updates")){char*e=NULL;unsigned long long x=strtoull(v,&e,10);if(e!=v&&!*trim_text(e)){t->updates=(uint64_t)x;if(idx>g->count)g->count=idx;}}
+   else if(!strcmp(field,"validation")){char*e=NULL;double x=strtod(v,&e);if(e!=v&&!*trim_text(e)&&isfinite(x)&&x>0){t->validation_target=x;if(idx>g->count)g->count=idx;}}
    else if(!strcmp(field,"title")){snprintf(t->title,sizeof t->title,"%s",v);if(idx>g->count)g->count=idx;}
    else if(!strcmp(field,"description")){snprintf(t->description,sizeof t->description,"%s",v);if(idx>g->count)g->count=idx;}
   }}
  }
- fclose(f);for(unsigned i=0;i<g->count;i++){if(!g->goals[i].updates)g->goals[i].updates=(uint64_t)(i+1u)*5000u;if(!g->goals[i].title[0])snprintf(g->goals[i].title,GOAL_TITLE,"Training milestone %u",i+1u);if(!g->goals[i].description[0])snprintf(g->goals[i].description,GOAL_DESC,"Continue monitoring training and validation loss.");}return 0;
+ fclose(f);for(unsigned i=0;i<g->count;i++){if(!g->goals[i].updates)g->goals[i].updates=(uint64_t)(i+1u)*5000u;if(!(g->goals[i].validation_target>0.0))g->goals[i].validation_target=g->target_validation+(double)(g->count-i-1u)*0.02;if(!g->goals[i].title[0])snprintf(g->goals[i].title,GOAL_TITLE,"Training milestone %u",i+1u);if(!g->goals[i].description[0])snprintf(g->goals[i].description,GOAL_DESC,"Continue monitoring training and validation loss.");}return 0;
 }
-static unsigned current_goal(const GoalConfig*g,uint64_t updates){for(unsigned i=0;i<g->count;i++)if(updates<g->goals[i].updates)return i;return g->count;}
+static unsigned current_goal(const GoalConfig*g,uint64_t updates){(void)updates;for(unsigned i=0;i<g->count;i++)if(!goal_done[i])return i;return g->count;}
 typedef struct {
     unsigned h, seq;
     float lr;
@@ -203,7 +208,7 @@ static int append_goal_log(const char*path,const char*event,const GoalConfig*g,
             goal_log_text(d,sizeof d,g->goals[i].description);
             fprintf(f,"%s\tGOAL_CONFIG\t%u\t%s\t%s\t%llu\t\t\t\t\t\t\t%.8f\t\t\t\t\t%s\t%s\t\n",
                 stamp,i+1u,t,d,(unsigned long long)g->goals[i].updates,
-                g->target_validation,corpus_safe,ckpt_safe);
+                g->goals[i].validation_target,corpus_safe,ckpt_safe);
         }
     }
     int failed=ferror(f);if(fflush(f)!=0)failed=1;if(fclose(f)!=0)failed=1;return failed?-1:0;
@@ -640,11 +645,11 @@ static void draw(Net*n,double elapsed,double tps,double best,double val_loss,dou
         mvwaddnstr(trainer_pad,30,2,desc,(int)cut);
         size_t offset=cut;while(desc[offset]==' ')offset++;
         if(offset<dlen)mvwaddnstr(trainer_pad,31,2,desc+offset,w);
-        P(32,"Milestone: %llu updates | progress %.1f%%",(unsigned long long)goals->goals[gi].updates,goals->goals[gi].updates?fmin(100.0,100.0*(double)n->updates/(double)goals->goals[gi].updates):100.0);
-    }else{T(29,"GOALS COMPLETE: all configured update milestones reached.");P(30,"Continue toward validation loss below %.4f.",goals->target_validation);}
+        P(32,"Target: val <= %.4f | confirmations %u/%u",goals->goals[gi].validation_target,goal_streak[gi],GOAL_CONFIRMATIONS);
+    }else{T(29,"ALL VALIDATION OBJECTIVES COMPLETE.");P(30,"All targets held for %u consecutive validation checks.",GOAL_CONFIRMATIONS);}
     if(save_every)P(33,"Auto-checkpoint: every %llu updates -> %.45s",(unsigned long long)save_every,ckpt);else T(33,"Auto-checkpoint: disabled (manual save with s)");
     if(save_error)T(34,"WARNING: checkpoint save failed; check storage and permissions.");else if(save_every)T(34,"Checkpoint status: automatic saves enabled; final save on exit.");else T(34,"Checkpoint status: manual saves only; final save on exit.");
-    P(35,"Validation goal: below %.4f nats/byte",goals->target_validation);
+    P(35,"Overall challenge: validation below %.4f nats/byte",goals->target_validation);
     P(36,"Goal checkpoints: %s.goal-NN-title-updates.ckpt",ckpt);if(goal_save_error)T(37,"WARNING: goal checkpoint failed; check storage/permissions.");else if(goal_saved_index)P(37,"Last goal checkpoint saved: %u",goal_saved_index);else T(37,"Goal checkpoint: waiting for next milestone.");P(38,"Goal config: %.60s",goal_path);P(39,"Goal history log: %.55s%s",goal_log_path,goal_log_error?" (WRITE ERROR)":"");T(40,"Mouse wheel: scroll | Up/Down: learning rate | q: quit");
 #undef P
 #undef T
@@ -664,6 +669,7 @@ int main(int argc,char**argv){const char*path=NULL,*ckpt="a53reason.ckpt",*out="
   if(validation){
    double cv,ct;
    if(take_validation(&cv,&ct)&&cv>=0){
+    for(unsigned gi=0;gi<goals.count;gi++){if(!goal_done[gi]){if(cv<=goals.goals[gi].validation_target)goal_streak[gi]++;else goal_streak[gi]=0;if(goal_streak[gi]>=GOAL_CONFIRMATIONS){goal_done[gi]=1;if(save_goal_checkpoint(&net,ckpt,&goals.goals[gi],gi)==0){goal_saved_index=gi+1u;goal_save_error=0;}else goal_save_error=1;if(append_goal_log(goal_log_path,"OBJECTIVE_COMPLETE",&goals,gi,&net,path,ckpt,now_s()-begin,best,cv)!=0)goal_log_error=1;}}}
     val_delta=previous_val>=0?cv-previous_val:0.0;train_delta=ct-previous_train;gap=cv-ct;
     if(val_delta>0.015&&train_delta< -0.005)divergent_checks++;else if(val_delta< -0.015||train_delta>0.005)divergent_checks=0;
     previous_val=cv;previous_train=ct;val_loss=cv;
