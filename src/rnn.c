@@ -88,7 +88,7 @@ int a53r_bench(unsigned hidden, unsigned steps) {
     for(unsigned s=0;s<steps;s++) { matvec(w,x,y,hidden,hidden,0.02f); memcpy(x,y,n*sizeof(float)); }
     clock_gettime(CLOCK_MONOTONIC,&b);
     double sec=(double)(b.tv_sec-a.tv_sec)+(double)(b.tv_nsec-a.tv_nsec)/1e9;
-    printf("hidden=%u steps=%u elapsed=%.3f s rate=%.2f recurrent-steps/s\\n",
+    printf("hidden=%u steps=%u elapsed=%.3f s rate=%.2f recurrent-steps/s\n",
            hidden,steps,sec,sec>0?(double)steps/sec:0.0);
     free(w);free(x);free(y);return 0;
 }
