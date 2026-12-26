@@ -174,3 +174,71 @@ testing the trainer interface and validation monitor. For a useful specialised
 model, add substantial, licensed text from the domain you actually want it
 to imitate. Keep training and evaluation material separate, and do not
 confuse a demonstration corpus with a production dataset.
+
+EVERYDAY OBSERVATION
+
+A train timetable is a plan, not a guarantee that every service will arrive at the printed minute. A delay can begin with a signal fault, a blocked track, or an earlier service that has not cleared the platform. The visible delay may occur far from the original cause. When investigating a system, follow dependencies instead of assuming that the nearest event is the source.
+
+A recipe is a sequence of operations with quantities and conditions. Heat, time, and the size of an ingredient affect the result. If a loaf is undercooked, changing the oven temperature may help, but the pan size and starting temperature also matter. A useful cook records the change and compares the next result.
+
+A map is a model of a place. It selects some details and omits others so that a traveller can make a decision. A road map emphasises routes, while a geological map shows different information. Neither is a complete copy of the world. Choose a map according to the question being asked.
+
+A library catalogue does not contain every idea in a book. It provides enough information to find the book and distinguish it from other editions. A title, author, publisher, and publication date form useful metadata. A good catalogue is consistent because small differences in spelling can make searches harder.
+
+A garden changes over time. A seed may remain dormant until moisture and temperature become suitable. A new shoot depends on stored energy before it can gather enough light for itself. The gardener observes the soil and the leaves, then adjusts water or shade gradually rather than changing every condition at once.
+
+A bicycle converts force at the pedals into motion through a chain and gears. A lower gear makes climbing easier but requires more pedal rotations. A higher gear travels farther with each rotation but demands more force. The best gear depends on slope, speed, and the rider's strength.
+
+A clock can be accurate over a short interval and still drift over a long one. Temperature, battery condition, and the oscillator all affect its rate. Systems that coordinate events across a network need to account for clock differences rather than assuming that timestamps from separate machines are perfectly aligned.
+
+A queue stores work until a worker can process it. If requests arrive faster than they can be completed, the queue grows. Adding workers may increase capacity, but only if another resource does not become the bottleneck. A queue limit protects memory and gives the system a defined response when demand exceeds capacity.
+
+A useful log records events in a form that can be searched. Each record should include a timestamp, a severity, and enough context to identify the operation. Repeating an entire secret or personal document in a log is unnecessary and dangerous. Logging should support diagnosis without creating a second copy of sensitive data.
+
+A test is an experiment with an expected result. A unit test checks a small function, while an integration test checks how components work together. A test that passes once may still miss a race condition or a boundary case. Repeatable tests, clear fixtures, and meaningful assertions make failures easier to understand.
+
+THE SHAPE OF A LANGUAGE
+
+A sentence often contains a subject and a predicate. The subject identifies what the sentence is about, and the predicate says something about it. Real writing varies this pattern with questions, commands, fragments, quotations, and dependent clauses. A text model needs examples of more than one sentence shape.
+
+Punctuation helps readers interpret structure. A comma can separate items or introduce a pause. A colon can introduce an explanation. A question mark marks a direct question. Quotation marks identify words attributed to a speaker. Punctuation is not merely decoration; it changes how a passage is read.
+
+A paragraph groups sentences that develop one main idea. A short paragraph can create emphasis. A longer paragraph can explain a process with several connected steps. Headings help readers navigate a long document, while transitions show how one idea relates to the next.
+
+Numbers appear in many forms. A date may be written as 27 December 2026 or 2026-12-27. A measurement may use a decimal point, a unit, and a sign. A version number such as 1.4.2 is not necessarily a decimal quantity. Context determines how a sequence of digits should be interpreted.
+
+Code has a different rhythm from prose. Braces group statements, semicolons terminate declarations, and operators combine values. A path may contain slashes and dots. A command may begin with a dash. Mixing code and prose in a corpus exposes a model to useful punctuation patterns, but a small byte model may not learn their meaning.
+
+A conversation alternates between speakers. One speaker asks a question, another responds, and the discussion may return to an earlier point. Names and quotation marks provide cues. Short replies such as "yes", "not yet", and "I will check" are common, even though they contain little detail by themselves.
+
+A clear instruction uses an action verb and identifies its object. "Save the checkpoint before changing the learning rate" is more precise than "be careful." A procedure should state prerequisites, ordered steps, and a way to verify completion. If a step can destroy data, that consequence should be explicit.
+
+A description uses details that help a reader form a useful picture. "The terminal is narrow and displays twenty rows" is more informative than "the terminal is small." Specific details should be relevant to the task. Unnecessary adjectives can make a description longer without making it clearer.
+
+A summary selects the main points and leaves out supporting detail. A summary should preserve the original meaning and should not add claims that were not present. A useful summary is shorter because it is selective, not because it removes important qualifications.
+
+A question can be open or closed. "Did the build finish?" can be answered with yes or no. "Which warning appeared first?" asks for a specific fact. "Why did the build fail?" asks for an explanation and may require several observations. Choosing the right question saves time.
+
+A claim becomes stronger when its evidence is visible. A benchmark report should include the command and the measured output. A scientific report should describe the method and sample. A software issue should include the version and a reproducible sequence. Evidence allows another person to check the conclusion.
+
+SMALL EXPERIMENTS
+
+Suppose a program uses more memory after every request. First determine whether the increase is steady or temporary. Measure resident memory after a fixed number of requests, then allow the program to become idle and measure again. A cache may retain memory intentionally, while a leak may continue to grow without a bound.
+
+Suppose a model's training loss falls but its samples remain unreadable. Check the corpus before increasing the network size. Count bytes, inspect common symbols, and look for duplicated sections. Confirm that the training and inference paths use the same encoding and the same parameter layout.
+
+Suppose validation loss is lower than training loss. This is not automatically a bug. Training may include dropout or noisy augmentation, and the validation sample may be easier. Compare the data construction and evaluation procedure before deciding that the values should match.
+
+Suppose a program works in one terminal but fails in another. Compare the environment, current directory, terminal dimensions, locale, and available libraries. A different shell may set different variables. A different locale may change how text is interpreted. Reproduce the failure with the smallest environment that still shows it.
+
+Suppose a command is slow only on the first run. The first run may populate a cache, load a shared library, or create an index. Measure cold and warm behavior separately. Do not compare a cold run of one version with a warm run of another and call the difference a code improvement.
+
+Suppose an update changes output quality. Keep the old checkpoint and use the same prompts on both versions. Compare the results at the same temperature and token limit. If possible, measure validation loss as well. A single attractive completion is not enough to establish that the new model is better.
+
+Suppose the terminal display becomes corrupted after an interrupt. Check whether the program restores terminal mode on every exit path. A curses application should call its cleanup routine during normal shutdown. Signal handlers should avoid unsafe library calls and should let the main loop perform cleanup.
+
+A reliable process makes uncertainty visible. It distinguishes a measured result from an estimate, a confirmed cause from a plausible explanation, and a completed action from an attempted one. This habit applies to science, programming, maintenance, and ordinary conversation.
+
+A useful model is not defined by its parameter count alone. The data must match the task, the objective must reward the desired behaviour, and the evaluation must measure something meaningful. A small model trained on a narrow corpus can imitate local patterns, but it should not be described as a general reasoning system.
+
+The best next experiment is often the one that answers a clear question with the least cost. If memory is the concern, measure memory before changing the architecture. If output is poor, inspect samples and token statistics before running a longer training session. If validation is unstable, check the split and corpus size before adding more automation.
