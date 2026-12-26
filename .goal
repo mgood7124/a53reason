@@ -1,0 +1,25 @@
+# A53Reason training plan
+# Edit this file before starting a53train. Values are read at startup.
+# Set checkpoint_every=0 to disable periodic automatic checkpoints.
+checkpoint_every=500
+
+# Validation target: the RNN should beat this held-out byte loss.
+# The starter corpus unigram baseline is approximately 3.0002 nats/byte.
+target_validation=3.0002
+
+# Milestones are update counts. Each description is shown in the trainer UI.
+goal1.updates=5000
+goal1.title=Establish a learning trend
+goal1.description=Training EMA should fall steadily. Automatic checkpoints protect progress; avoid changing several settings at once.
+
+goal2.updates=10000
+goal2.title=Check generalization
+goal2.description=Validation should improve alongside training. A widening train/validation gap can signal overfitting.
+
+goal3.updates=20000
+goal3.title=Approach the unigram baseline
+goal3.description=Compare RNN validation loss with the fixed unigram baseline. Lower is better; do not judge by training loss alone.
+
+goal4.updates=30000
+goal4.title=Beat the unigram baseline
+goal4.description=Aim for validation loss below the configured target. Inspect generated text and preserve useful checkpoints.
