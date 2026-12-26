@@ -29,7 +29,7 @@ The checkpoint stores weights, update/token counters, learning rate, and EMA los
 
 The display is capped at 60 refreshes per second; training is not throttled to 60 updates per second. The throughput figure is training bytes/tokens processed per second, not generated inference tokens/sec.
 
-Controls: `q` quit, space pause/resume, `+`/`-` adjust learning rate, `s` save checkpoint, `e` export inference model.
+Controls: `q` quit, space pause/resume, `+`/`-` adjust learning rate, `i` pause and run a prompt against the current in-memory weights, `s` save checkpoint, `e` export inference model. Live inference accepts a prompt of up to 255 bytes and generates up to 256 bytes at temperature 0.8; it does not update weights or export/quantize them. Press any key after the completion to resume the previous training pause state.
 
 This is a small byte-prediction training experiment, not a finished reasoning model. Use a substantial, clean corpus and evaluate generated output before treating the result as useful.
 
