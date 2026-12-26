@@ -142,13 +142,12 @@ static void train_chunk(Net*n,const unsigned char*data,size_t len,size_t start){
     {double qsum=0.0;for(unsigned q=0;q<h;q++)qsum+=(double)n->gbh[q]*n->gbh[q];for(unsigned q=0;q<V;q++)qsum+=(double)n->gbo[q]*n->gbo[q];n->grad_bias_norm=sqrt(qsum);norm2+=qsum;}
 #undef NORM
     n->grad_norm=sqrt(norm2);
-    const float *params[]={n->E,n->Wx,n->Wh,n->Wo,n->bh,n->bo};
     float *mutable_params[]={n->E,n->Wx,n->Wh,n->Wo,n->bh,n->bo};
     const float *grads[]={n->gE,n->gWx,n->gWh,n->gWo,n->gbh,n->gbo};
     const size_t counts[]={vh,hh,hh,vh,h,V};
     if(a53_optimizer_step(&n->optimizer,mutable_params,grads,counts,n->lr,
                           n->grad_norm>5.0?5.0/(n->grad_norm*(double)steps):1.0/(double)steps)) {
-        (void)params;
+        n->lr=fmaxf(n->lr*0.5f,0.000001f);
     }
     n->loss=loss/(double)steps;n->loss_ema=n->updates?0.96*n->loss_ema+0.04*n->loss:n->loss;n->tokens+=steps;n->updates++;
 }
@@ -236,24 +235,39 @@ static int append_goal_log(const char*path,const char*event,const GoalConfig*g,
 }
 
 
+typedef struct {char magic[8];uint32_t version,h,vocab;uint64_t tokens,updates;float lr;double loss_ema;} LegacyCheckHeader;
 static int load_checkpoint(Net*n,const char*path){
-    FILE*f=fopen(path,"rb");if(!f)return -1;CheckHeader h;
-    if(fread(&h,sizeof h,1,f)!=1||memcmp(h.magic,"A53CKP1",7)||
-       (h.version!=1&&h.version!=2)||h.h!=n->h||h.vocab!=V){fclose(f);return -1;}
+    FILE*f=fopen(path,"rb");if(!f)return -1;
+    char magic[8];uint32_t version;
+    if(fread(magic,1,sizeof magic,f)!=sizeof magic||fread(&version,sizeof version,1,f)!=1||
+       memcmp(magic,"A53CKP1",7)||(version!=1&&version!=2)){fclose(f);return -1;}
+    rewind(f);
+    uint64_t tokens=0,updates=0,opt_step=0,opt_count=0;float lr=0.0f;double ema=0.0;
+    if(version==1){
+        LegacyCheckHeader old;
+        if(fread(&old,sizeof old,1,f)!=1||old.h!=n->h||old.vocab!=V){fclose(f);return -1;}
+        tokens=old.tokens;updates=old.updates;lr=old.lr;ema=old.loss_ema;
+    }else{
+        CheckHeader h;
+        if(fread(&h,sizeof h,1,f)!=1||h.h!=n->h||h.vocab!=V||
+           h.opt_type!=(uint32_t)n->optimizer.type||h.opt_count!=(uint64_t)params_count(n->h)){
+            fclose(f);return -1;
+        }
+        tokens=h.tokens;updates=h.updates;lr=h.lr;ema=h.loss_ema;opt_step=h.opt_step;opt_count=h.opt_count;
+    }
     size_t vh=(size_t)V*n->h,hh=(size_t)n->h*n->h,count=params_count(n->h);
     float*dst[]={n->E,n->Wx,n->Wh,n->Wo,n->bh,n->bo};size_t cnt[]={vh,hh,hh,vh,n->h,V};
     for(int i=0;i<6;i++)if(fread(dst[i],sizeof(float),cnt[i],f)!=cnt[i]){fclose(f);return -1;}
-    if(h.version==2){
-        if(h.opt_type!=(uint32_t)n->optimizer.type||h.opt_count!=(uint64_t)count||
-           h.opt_step>UINT64_MAX/2u){fclose(f);return -1;}
+    if(version==2){
         size_t state_count=a53_optimizer_state_count(&n->optimizer);
+        if(opt_count!=count){fclose(f);return -1;}
         float*state=malloc(state_count*sizeof(float));if(!state){fclose(f);return -1;}
         int bad=fread(state,sizeof(float),state_count,f)!=state_count||
-                a53_optimizer_import(&n->optimizer,state,state_count,h.opt_step);
+                a53_optimizer_import(&n->optimizer,state,state_count,opt_step);
         free(state);if(bad){fclose(f);return -1;}
     }
     int extra=fgetc(f);fclose(f);if(extra!=EOF)return -1;
-    n->tokens=h.tokens;n->updates=h.updates;n->lr=h.lr;n->loss_ema=h.loss_ema;return 0;
+    n->tokens=tokens;n->updates=updates;n->lr=lr;n->loss_ema=ema;return 0;
 }
 static int export_model(Net*n,const char*path){size_t h=n->h,v=V,mat=v*h+h*h+h*h+v*h,bytes=sizeof(A53RHeader)+mat+(h+v)*sizeof(float);unsigned char*buf=calloc(1,bytes);if(!buf)return -1;A53RHeader hd={{0},A53R_VERSION,n->h,V,0,1,1,1,1};memcpy(hd.magic,A53R_MAGIC,7);memcpy(buf,&hd,sizeof hd);int8_t*q=(int8_t*)(buf+sizeof hd);const float*src[]={n->E,n->Wx,n->Wh,n->Wo};size_t cnt[]={v*h,h*h,h*h,v*h};float*scales[]={&hd.emb_scale,&hd.wx_scale,&hd.wh_scale,&hd.out_scale};for(int m=0;m<4;m++){float mx=0;for(size_t i=0;i<cnt[m];i++)if(fabsf(src[m][i])>mx)mx=fabsf(src[m][i]);*scales[m]=mx>0?mx/127.0f:1.0f/127.0f;for(size_t i=0;i<cnt[m];i++){long z=lroundf(src[m][i]/(*scales[m]));if(z>127)z=127;if(z< -127)z=-127;q[i]=(int8_t)z;}q+=cnt[m];}memcpy(buf,&hd,sizeof hd);float*b=(float*)q;memcpy(b,n->bh,h*sizeof(float));memcpy(b+h,n->bo,v*sizeof(float));int r=atomic_write(path,buf,bytes);free(buf);return r;}
 static double read_mem_kb(const char*key){FILE*f=fopen("/proc/self/status","r");if(!f)return 0;char line[256],name[64];double val=0;while(fgets(line,sizeof line,f)){if(sscanf(line,"%63s %lf",name,&val)==2&&strcmp(name,key)==0){fclose(f);return val;}}fclose(f);return 0;}
