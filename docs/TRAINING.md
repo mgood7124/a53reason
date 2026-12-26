@@ -1,0 +1,34 @@
+# Training and checkpoints
+
+Install the Termux dependencies:
+
+```sh
+pkg update
+pkg install clang make ncurses git
+```
+
+Train a byte-level tanh RNN:
+
+```sh
+./a53train --data corpus.txt --hidden 32 --seq 16 \
+  --checkpoint a53reason.ckpt --save-every 500 --output model.a53r
+```
+
+The trainer writes an atomic float32 recovery checkpoint periodically and on exit. The quantized A53R inference model is exported on exit; press `e` to export at any time. Press `s` to save a checkpoint immediately. Resume with the same hidden size:
+
+```sh
+./a53train --data corpus.txt --hidden 32 --seq 16 \
+  --resume a53reason.ckpt --checkpoint a53reason.ckpt --output model.a53r
+```
+
+The checkpoint stores weights, update/token counters, learning rate, and EMA loss. SGD has no momentum state to restore. It does not store the corpus cursor, so a resumed run starts again at the beginning of the corpus. The A53R export quantizes each matrix independently to signed int8 and keeps biases as float32.
+
+## Adaptive sequence length and telemetry
+
+`--auto-seq` selects an initial BPTT length from `/proc/meminfo` and can resize the training workspaces between 8, 16, and 32 steps based on recent measured throughput and available memory. It is a conservative heuristic, not a guarantee of optimality. `--profile` prints accumulated forward/backward compute time on exit. The dashboard reports process RSS, system available memory, CPU pressure (when the kernel exposes `/proc/pressure/cpu`), and throughput. Missing `/proc` interfaces are displayed as unavailable.
+
+The display is capped at 60 refreshes per second; training is not throttled to 60 updates per second. The throughput figure is training bytes/tokens processed per second, not generated inference tokens/sec.
+
+Controls: `q` quit, space pause/resume, `+`/`-` adjust learning rate, `s` save checkpoint, `e` export inference model.
+
+This is a small byte-prediction training experiment, not a finished reasoning model. Use a substantial, clean corpus and evaluate generated output before treating the result as useful.
