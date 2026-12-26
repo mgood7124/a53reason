@@ -185,20 +185,26 @@ static int append_goal_log(const char*path,const char*event,const GoalConfig*g,
     goal_log_text(corpus_safe,sizeof corpus_safe,corpus);
     goal_log_text(ckpt_safe,sizeof ckpt_safe,ckpt);
     if(goal) (void)goal_checkpoint_path(ckpt,goal,index,goal_ckpt,sizeof goal_ckpt);
+    int has_metrics = strcmp(event,"RUN_START") != 0;
+    double logged_best = best >= 1.0e20 ? -1.0 : best;
     fprintf(f,"%s\t%s\t%u\t%s\t%s\t%llu\t%llu\t%llu\t%.8f\t%.8f\t%.8f\t%.8f\t%.8f\t%.8f\t%.8g\t%.8f\t%.3f\t%s\t%s\t%s\n",
-        stamp,event,index+1u,title,desc,(unsigned long long)(goal?goal->updates:0),
-        (unsigned long long)n->updates,(unsigned long long)n->tokens,n->loss,n->loss_ema,best,
-        validation,g->target_validation,validation>=0?validation-n->loss_ema:-1.0,
-        n->lr,n->grad_norm,elapsed,corpus_safe,ckpt_safe,goal_ckpt);
-    for(unsigned i=0;i<g->count;i++){
-        char t[GOAL_TITLE*2],d[GOAL_DESC*2];
-        goal_log_text(t,sizeof t,g->goals[i].title);
-        goal_log_text(d,sizeof d,g->goals[i].description);
-        fprintf(f,"%s\tGOAL_CONFIG\t%u\t%s\t%s\t%llu\t%llu\t%llu\t%.8f\t%.8f\t%.8f\t%.8f\t%.8f\t%.8f\t%.8g\t%.8f\t%.3f\t%s\t%s\t\n",
-            stamp,i+1u,t,d,(unsigned long long)g->goals[i].updates,
-            (unsigned long long)n->updates,(unsigned long long)n->tokens,n->loss,n->loss_ema,best,
-            validation,g->target_validation,validation>=0?validation-n->loss_ema:-1.0,
-            n->lr,n->grad_norm,elapsed,corpus_safe,ckpt_safe);
+        stamp,event,goal?index+1u:0u,title,desc,(unsigned long long)(goal?goal->updates:0),
+        (unsigned long long)n->updates,(unsigned long long)n->tokens,
+        has_metrics?n->loss:-1.0,has_metrics?n->loss_ema:-1.0,has_metrics?logged_best:-1.0,
+        validation,g->target_validation,
+        has_metrics&&validation>=0?validation-n->loss_ema:-1.0,
+        n->lr,has_metrics?n->grad_norm:-1.0,elapsed,corpus_safe,ckpt_safe,goal_ckpt);
+    /* The configuration is immutable for this run: record it once, at startup.
+     * Keep the same 20-column schema; metric columns are empty for config rows. */
+    if(strcmp(event,"RUN_START")==0){
+        for(unsigned i=0;i<g->count;i++){
+            char t[GOAL_TITLE*2],d[GOAL_DESC*2];
+            goal_log_text(t,sizeof t,g->goals[i].title);
+            goal_log_text(d,sizeof d,g->goals[i].description);
+            fprintf(f,"%s\tGOAL_CONFIG\t%u\t%s\t%s\t%llu\t\t\t\t\t\t\t%.8f\t\t\t\t\t%s\t%s\t\n",
+                stamp,i+1u,t,d,(unsigned long long)g->goals[i].updates,
+                g->target_validation,corpus_safe,ckpt_safe);
+        }
     }
     int failed=ferror(f);if(fflush(f)!=0)failed=1;if(fclose(f)!=0)failed=1;return failed?-1:0;
 }
