@@ -50,7 +50,7 @@ static int load_goal_config(const char*path,GoalConfig*g){
 }
 static unsigned current_goal(const GoalConfig*g,uint64_t updates){for(unsigned i=0;i<g->count;i++)if(updates<g->goals[i].updates)return i;return g->count;}
 static int goal_checkpoint_path(const char*base,const TrainingGoal*g,unsigned index,char*out,size_t cap){
-    char stem[PATH_MAX];snprintf(stem,sizeof stem,"%s",base);
+    char stem[512];snprintf(stem,sizeof stem,"%s",base);
     char*slash=strrchr(stem,'/');char*dot=strrchr(slash?slash+1:stem,'.');
     if(dot)*dot='\\0';
     char slug[80];size_t j=0;
@@ -524,7 +524,7 @@ static int trainer_scroll=0;
 static void draw(Net*n,double elapsed,double tps,double best,double val_loss,double progress,
                  int paused,int overfit_state,double gap,double val_delta,double train_delta,
                  int auto_lr_active,float old_lr,unsigned auto_lr_count,
-                 const GoalConfig*goals,uint64_t save_every,const char*goal_path,int save_error,
+                 const GoalConfig*goals,uint64_t save_every,const char*goal_path,int save_error,int goal_save_error,unsigned goal_saved_index,
                  const char*file,const char*ckpt,const char*out){
     int rows,cols;
     char tokens_text[32],updates_text[32];
@@ -630,5 +630,5 @@ int main(int argc,char**argv){const char*path=NULL,*ckpt="a53reason.ckpt",*out="
    if(net.updates-last_eval_request>=500u&&!validation_busy())if(start_validation(&net,validation,validation_len)>0)last_eval_request=net.updates;
   }
   double now=now_s();if(now-last_adapt>2.0){double current=(double)(net.tokens-adapt_tokens)/(now-last_adapt);if(autosize&&net.updates-last_adapt_update>=256){unsigned next=net.seq;if(previous_tps>0&&current<previous_tps*0.90&&next>8)next=next>16?16:8;else if((previous_tps==0||current>previous_tps*1.05)&&next<MAX_SEQ&&available_mem_mb()>memory_budget_mb+96.0&&(available_swap_mb()<0||available_swap_mb()>128.0))next=next<16?16:32;if(next!=net.seq)(void)resize_seq(&net,next);}previous_tps=current;adapt_tokens=net.tokens;last_adapt_update=net.updates;last_adapt=now;}
-  if(now-last_draw>=1.0/60.0){tps=(double)(net.tokens-last_tokens)/(now-last_draw);draw(&net,now-begin,tps,best,val_loss,(double)cursor/(double)train_len,paused,overfit_state,gap,val_delta,train_delta,auto_lr_active,auto_lr_old,auto_lr_count,&goals,save_every,goal_path,save_error,path,ckpt,out);last_tokens=net.tokens;last_draw=now;}}
+  if(now-last_draw>=1.0/60.0){tps=(double)(net.tokens-last_tokens)/(now-last_draw);draw(&net,now-begin,tps,best,val_loss,(double)cursor/(double)train_len,paused,overfit_state,gap,val_delta,train_delta,auto_lr_active,auto_lr_old,auto_lr_count,&goals,save_every,goal_path,save_error,goal_save_error,goal_saved_index,path,ckpt,out);last_tokens=net.tokens;last_draw=now;}}
  endwin();(void)save_checkpoint(&net,ckpt);(void)export_model(&net,out);char final_updates[32],final_tokens[32];format_u64(final_updates,sizeof final_updates,net.updates);format_u64(final_tokens,sizeof final_tokens,net.tokens);fprintf(stderr,"Stopped updates=%s tokens=%s loss=%.5f ema=%.5f lr=%.6f seq=%u\\n",final_updates,final_tokens,net.loss,net.loss_ema,net.lr,net.seq);if(profile){double total=net.forward_s+net.backward_s;fprintf(stderr,"profile: forward %.3fs (%.1f%%), backward %.3fs (%.1f%%), train-core %.3fs\n",net.forward_s,total>0?100*net.forward_s/total:0.0,net.backward_s,total>0?100*net.backward_s/total:0.0,total);}free_net(&net);while(validation_busy()){struct timespec wait={0,10000000L};nanosleep(&wait,NULL);}munmap(data,len);return 0;}
