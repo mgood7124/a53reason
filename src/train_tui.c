@@ -1,0 +1,116 @@
+#define _POSIX_C_SOURCE 200809L
+#include "a53r.h"
+#include <curses.h>
+#include <locale.h>
+#include <math.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+
+#define V 256
+#define MAX_H 128
+#define MAX_SEQ 32
+#define FPS_NS 16666667L
+
+typedef struct {
+    unsigned h, seq;
+    float lr;
+    float *E,*Wx,*Wh,*Wo,*bh,*bo;
+    float *gE,*gWx,*gWh,*gWo,*gbh,*gbo;
+    float *state,*pre,*prob,*dh,*dhprev,*dpre;
+    uint64_t tokens,updates;
+    double loss,loss_ema,grad_norm,forward_s,backward_s;
+} Net;
+static volatile sig_atomic_t stop_requested=0;
+static void on_signal(int sig){(void)sig;stop_requested=1;}
+static uint32_t rng=0xA53A11u;
+static float rnd(void){rng=rng*1664525u+1013904223u;return ((float)((rng>>8)&0xffffffu)/8388608.0f)-1.0f;}
+static float clampf(float x,float a,float b){return x<a?a:(x>b?b:x);}
+static double now_s(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (double)t.tv_sec+(double)t.tv_nsec/1e9;}
+static size_t params_count(unsigned h){return (size_t)2*V*h+(size_t)2*h*h+h+V;}
+static int resize_seq(Net*n,unsigned seq){
+    if(!seq||seq>MAX_SEQ)return -1;
+    float *a=calloc((size_t)(seq+1)*n->h,sizeof(float));
+    float *b=calloc((size_t)(seq+1)*n->h,sizeof(float));
+    float *c=calloc((size_t)seq*V,sizeof(float));
+    float *d=calloc((size_t)(seq+1)*n->h,sizeof(float));
+    if(!a||!b||!c||!d){free(a);free(b);free(c);free(d);return -1;}
+    free(n->state);free(n->pre);free(n->prob);free(n->dh);
+    n->state=a;n->pre=b;n->prob=c;n->dh=d;n->seq=seq;return 0;
+}
+static int alloc_net(Net*n,unsigned h,unsigned seq){
+    memset(n,0,sizeof(*n));if(!h||h>MAX_H||!seq||seq>MAX_SEQ)return -1;
+    n->h=h;n->lr=0.003f;
+    size_t hh=(size_t)h*h,vh=(size_t)V*h;
+#define A(x,c) n->x=calloc((c),sizeof(float));if(!n->x)return -1
+    A(E,vh);A(Wx,hh);A(Wh,hh);A(Wo,vh);A(bh,h);A(bo,V);
+    A(gE,vh);A(gWx,hh);A(gWh,hh);A(gWo,vh);A(gbh,h);A(gbo,V);
+    A(dhprev,h);A(dpre,h);
+#undef A
+    if(resize_seq(n,seq))return -1;
+    for(size_t i=0;i<vh;i++){n->E[i]=rnd()*0.06f;n->Wo[i]=rnd()*0.04f;}
+    for(size_t i=0;i<hh;i++){n->Wx[i]=rnd()*0.06f;n->Wh[i]=rnd()*0.04f;}
+    return 0;
+}
+static void free_net(Net*n){
+#define F(x) free(n->x)
+    F(E);F(Wx);F(Wh);F(Wo);F(bh);F(bo);F(gE);F(gWx);F(gWh);F(gWo);F(gbh);F(gbo);F(state);F(pre);F(prob);F(dh);F(dhprev);F(dpre);
+#undef F
+}
+static void zero_grads(Net*n){size_t h=n->h,vh=(size_t)V*h,hh=h*h;
+#define Z(x,c) memset(n->x,0,(c)*sizeof(float))
+    Z(gE,vh);Z(gWx,hh);Z(gWh,hh);Z(gWo,vh);Z(gbh,h);Z(gbo,V);
+#undef Z
+}
+static void train_chunk(Net*n,const unsigned char*data,size_t len,size_t start){
+    unsigned h=n->h,steps=n->seq;if(start+steps>=len)return;zero_grads(n);
+    memset(n->state,0,(size_t)(steps+1)*h*sizeof(float));memset(n->dh,0,(size_t)(steps+1)*h*sizeof(float));
+    double loss=0.0,tf=now_s();
+    for(unsigned t=0;t<steps;t++){
+        unsigned x=data[start+t],target=data[start+t+1];float*s=n->state+(size_t)t*h,*sn=n->state+(size_t)(t+1)*h,*p=n->pre+(size_t)(t+1)*h,*pr=n->prob+(size_t)t*V;const float*e=n->E+(size_t)x*h;
+        for(unsigned i=0;i<h;i++){float z=n->bh[i];for(unsigned j=0;j<h;j++)z+=n->Wh[(size_t)i*h+j]*s[j];for(unsigned j=0;j<h;j++)z+=n->Wx[(size_t)i*h+j]*e[j];p[i]=z;sn[i]=tanhf(z);}
+        float mx=-1e30f;for(unsigned k=0;k<V;k++){float z=n->bo[k];const float*w=n->Wo+(size_t)k*h;for(unsigned j=0;j<h;j++)z+=w[j]*sn[j];pr[k]=z;if(z>mx)mx=z;}
+        double sum=0;for(unsigned k=0;k<V;k++){pr[k]=expf(clampf(pr[k]-mx,-40,0));sum+=pr[k];}for(unsigned k=0;k<V;k++)pr[k]=(float)(pr[k]/sum);
+        loss-=log((double)pr[target]+1e-12);
+        for(unsigned k=0;k<V;k++){float dz=pr[k]-(k==target?1.0f:0.0f);n->gbo[k]+=dz;float*gw=n->gWo+(size_t)k*h;for(unsigned j=0;j<h;j++)gw[j]+=dz*sn[j];float*dh=n->dh+(size_t)(t+1)*h;for(unsigned j=0;j<h;j++)dh[j]+=n->Wo[(size_t)k*h+j]*dz;}
+    }
+    n->forward_s+=now_s()-tf;double tb=now_s();
+    for(int ti=(int)steps-1;ti>=0;ti--){unsigned t=(unsigned)ti,x=data[start+t];float*s=n->state+(size_t)t*h,*sn=n->state+(size_t)(t+1)*h,*dh=n->dh+(size_t)(t+1)*h;
+        for(unsigned j=0;j<h;j++)n->dpre[j]=dh[j]*(1.0f-sn[j]*sn[j]);float*ge=n->gE+(size_t)x*h;
+        for(unsigned i=0;i<h;i++){float dz=n->dpre[i];n->gbh[i]+=dz;for(unsigned j=0;j<h;j++){n->gWh[(size_t)i*h+j]+=dz*s[j];n->gWx[(size_t)i*h+j]+=dz*n->E[(size_t)x*h+j];ge[j]+=n->Wx[(size_t)i*h+j]*dz;n->dhprev[j]+=n->Wh[(size_t)i*h+j]*dz;}}
+        float*prev=n->dh+(size_t)t*h;for(unsigned j=0;j<h;j++){prev[j]+=n->dhprev[j];n->dhprev[j]=0;}
+    }
+    n->backward_s+=now_s()-tb;double norm2=0;size_t hh=(size_t)h*h,vh=(size_t)V*h;
+#define CL(g,c) for(size_t q=0;q<(c);q++)norm2+=(double)n->g[q]*n->g[q]
+    CL(gE,vh);CL(gWx,hh);CL(gWh,hh);CL(gWo,vh);CL(gbh,h);CL(gbo,V);
+#undef CL
+    n->grad_norm=sqrt(norm2);float scale=n->grad_norm>5?5.0f/(float)n->grad_norm:1.0f,lr=n->lr*scale/(float)steps;
+#define UP(w,g,c) for(size_t q=0;q<(c);q++)n->w[q]-=lr*n->g[q]
+    UP(E,gE,vh);UP(Wx,gWx,hh);UP(Wh,gWh,hh);UP(Wo,gWo,vh);UP(bh,gbh,h);UP(bo,gbo,V);
+#undef UP
+    n->loss=loss/(double)steps;n->loss_ema=n->updates?0.96*n->loss_ema+0.04*n->loss:n->loss;n->tokens+=steps;n->updates++;
+}
+
+typedef struct {char magic[8];uint32_t version,h,vocab;uint64_t tokens,updates;float lr;double loss_ema;} CheckHeader;
+static int atomic_write(const char*path,const void*data,size_t bytes){char tmp[1024];if(snprintf(tmp,sizeof tmp,"%s.tmp.%ld",path,(long)getpid())>=(int)sizeof tmp)return -1;int fd=open(tmp,O_WRONLY|O_CREAT|O_TRUNC,0600);if(fd<0)return -1;const char*p=data;size_t left=bytes;while(left){ssize_t n=write(fd,p,left);if(n<=0){close(fd);unlink(tmp);return -1;}p+=n;left-=(size_t)n;}int ok=fsync(fd)==0&&close(fd)==0&&rename(tmp,path)==0;if(!ok)unlink(tmp);return ok?0:-1;}
+static int save_checkpoint(Net*n,const char*path){size_t count=params_count(n->h),bytes=sizeof(CheckHeader)+count*sizeof(float);unsigned char*buf=malloc(bytes);if(!buf)return -1;CheckHeader h={{0},1,n->h,V,n->tokens,n->updates,n->lr,n->loss_ema};memcpy(h.magic,"A53CKP1",7);memcpy(buf,&h,sizeof h);float*dst=(float*)(buf+sizeof h);size_t vh=(size_t)V*n->h,hh=(size_t)n->h*n->h;const float*src[]={n->E,n->Wx,n->Wh,n->Wo,n->bh,n->bo};size_t cnt[]={vh,hh,hh,vh,n->h,V};for(int i=0;i<6;i++){memcpy(dst,src[i],cnt[i]*sizeof(float));dst+=cnt[i];}int r=atomic_write(path,buf,bytes);free(buf);return r;}
+static int load_checkpoint(Net*n,const char*path){FILE*f=fopen(path,"rb");if(!f)return -1;CheckHeader h;if(fread(&h,sizeof h,1,f)!=1||memcmp(h.magic,"A53CKP1",7)||h.version!=1||h.h!=n->h||h.vocab!=V){fclose(f);return -1;}size_t vh=(size_t)V*n->h,hh=(size_t)n->h*n->h;float*dst[]={n->E,n->Wx,n->Wh,n->Wo,n->bh,n->bo};size_t cnt[]={vh,hh,hh,vh,n->h,V};for(int i=0;i<6;i++)if(fread(dst[i],sizeof(float),cnt[i],f)!=cnt[i]){fclose(f);return -1;}int extra=fgetc(f);fclose(f);if(extra!=EOF)return -1;n->tokens=h.tokens;n->updates=h.updates;n->lr=h.lr;n->loss_ema=h.loss_ema;return 0;}
+static int export_model(Net*n,const char*path){size_t h=n->h,v=V,mat=v*h+h*h+h*h+v*h,bytes=sizeof(A53RHeader)+mat+(h+v)*sizeof(float);unsigned char*buf=calloc(1,bytes);if(!buf)return -1;A53RHeader hd={{0},A53R_VERSION,n->h,V,0,1,1,1,1};memcpy(hd.magic,A53R_MAGIC,7);memcpy(buf,&hd,sizeof hd);int8_t*q=(int8_t*)(buf+sizeof hd);const float*src[]={n->E,n->Wx,n->Wh,n->Wo};size_t cnt[]={v*h,h*h,h*h,v*h};float*scales[]={&hd.emb_scale,&hd.wx_scale,&hd.wh_scale,&hd.out_scale};for(int m=0;m<4;m++){float mx=0;for(size_t i=0;i<cnt[m];i++)if(fabsf(src[m][i])>mx)mx=fabsf(src[m][i]);*scales[m]=mx>0?mx/127.0f:1.0f/127.0f;for(size_t i=0;i<cnt[m];i++){long z=lroundf(src[m][i]/(*scales[m]));if(z>127)z=127;if(z< -127)z=-127;q[i]=(int8_t)z;}q+=cnt[m];}memcpy(buf,&hd,sizeof hd);float*b=(float*)q;memcpy(b,n->bh,h*sizeof(float));memcpy(b+h,n->bo,v*sizeof(float));int r=atomic_write(path,buf,bytes);free(buf);return r;}
+static double read_mem_kb(const char*key){FILE*f=fopen("/proc/self/status","r");if(!f)return 0;char line[256],name[64];double val=0;while(fgets(line,sizeof line,f)){if(sscanf(line,"%63s %lf",name,&val)==2&&strcmp(name,key)==0){fclose(f);return val;}}fclose(f);return 0;}
+static double available_mem_mb(void){FILE*f=fopen("/proc/meminfo","r");if(!f)return 0;char line[256];double v=0;while(fgets(line,sizeof line,f))if(sscanf(line,"MemAvailable: %lf",&v)==1)break;fclose(f);return v/1024.0;}
+static double cpu_pressure(void){FILE*f=fopen("/proc/pressure/cpu","r");if(!f)return -1;char line[256];double v=-1;while(fgets(line,sizeof line,f))if(sscanf(line,"some avg10=%lf",&v)==1)break;fclose(f);return v;}
+static void draw(Net*n,double elapsed,double tps,double best,double progress,int paused,const char*file,const char*ckpt,const char*out){int rows,cols;getmaxyx(stdscr,rows,cols);erase();attron(A_BOLD);mvaddnstr(0,0," A53Reason :: TINY-RNN TRAINER ",cols-1);attroff(A_BOLD);mvhline(1,0,ACS_HLINE,cols);mvprintw(2,2,"Corpus: %.100s",file);mvprintw(3,2,"%s [q]uit [space]pause [+/-] LR [s]ave [e]xport",paused?"PAUSED":"TRAINING");mvprintw(5,2,"Elapsed       %9.1f s",elapsed);mvprintw(6,2,"Tokens        %llu",(unsigned long long)n->tokens);mvprintw(7,2,"Updates       %llu",(unsigned long long)n->updates);mvprintw(8,2,"Throughput    %9.1f tokens/s",tps);mvprintw(9,2,"Loss / EMA    %.4f / %.4f",n->loss,n->loss_ema);mvprintw(10,2,"Best EMA      %.4f",best);mvprintw(11,2,"Gradient L2   %.3f (clip 5)",n->grad_norm);mvprintw(12,2,"LR / shape    %.6f  hidden=%u BPTT=%u",n->lr,n->h,n->seq);mvprintw(13,2,"RSS / free    %.1f / %.0f MiB",read_mem_kb("VmRSS:")/1024.0,available_mem_mb());double cp=cpu_pressure();if(cp>=0)mvprintw(14,2,"CPU pressure  %.1f%% avg10",cp);else mvprintw(14,2,"CPU pressure  unavailable (kernel interface)");mvprintw(15,2,"Compute       fwd %.1fs / bwd %.1fs",n->forward_s,n->backward_s);int bw=cols>12?cols-12:1,fill=(int)(progress*bw);mvprintw(17,2,"Corpus pass");mvaddch(18,2,'[');for(int i=0;i<bw-2;i++)addch(i<fill?'#':'-');addch(']');if(rows>21){mvhline(20,0,ACS_HLINE,cols);mvprintw(21,2,"Checkpoint: %.45s  Export: %.45s",ckpt,out);mvaddnstr(22,2,"60 Hz display cap; training runs continuously between refreshes.",cols-4);}refresh();}
+int main(int argc,char**argv){const char*path=NULL,*ckpt="a53reason.ckpt",*out="model.a53r",*resume=NULL;unsigned hidden=32,seq=16;uint64_t max_updates=0,save_every=500;int autosize=0,profile=0;for(int i=1;i<argc;i++){if(!strcmp(argv[i],"--data")&&i+1<argc)path=argv[++i];else if(!strcmp(argv[i],"--hidden")&&i+1<argc)hidden=(unsigned)atoi(argv[++i]);else if(!strcmp(argv[i],"--seq")&&i+1<argc)seq=(unsigned)atoi(argv[++i]);else if(!strcmp(argv[i],"--updates")&&i+1<argc)max_updates=strtoull(argv[++i],NULL,10);else if(!strcmp(argv[i],"--checkpoint")&&i+1<argc)ckpt=argv[++i];else if(!strcmp(argv[i],"--output")&&i+1<argc)out=argv[++i];else if(!strcmp(argv[i],"--resume")&&i+1<argc)resume=argv[++i];else if(!strcmp(argv[i],"--save-every")&&i+1<argc)save_every=strtoull(argv[++i],NULL,10);else if(!strcmp(argv[i],"--auto-seq"))autosize=1;else if(!strcmp(argv[i],"--profile"))profile=1;else{fprintf(stderr,"Usage: %s --data corpus [--hidden N] [--seq N] [--auto-seq] [--updates N] [--checkpoint file] [--resume file] [--save-every N] [--output model.a53r] [--profile]\n",argv[0]);return 2;}}
+ if(!path){fprintf(stderr,"--data corpus.txt is required\n");return 2;}if(autosize){double mb=available_mem_mb();seq=mb>256?32:mb>96?16:8;}FILE*f=fopen(path,"rb");if(!f){perror(path);return 1;}if(fseek(f,0,SEEK_END)){fclose(f);return 1;}long sz=ftell(f);rewind(f);if(sz<2||sz>64*1024*1024){fprintf(stderr,"Corpus must be 2 bytes to 64 MiB\n");fclose(f);return 1;}unsigned char*data=malloc((size_t)sz);if(!data){fclose(f);return 1;}size_t len=fread(data,1,(size_t)sz,f);fclose(f);if(len<2){free(data);return 1;}Net net;if(alloc_net(&net,hidden,seq)){fprintf(stderr,"allocation failed\n");free(data);return 1;}if(resume&&load_checkpoint(&net,resume)){fprintf(stderr,"Cannot load checkpoint (hidden size must match)\n");free_net(&net);free(data);return 1;}
+ setlocale(LC_ALL,"");initscr();cbreak();noecho();keypad(stdscr,TRUE);nodelay(stdscr,TRUE);curs_set(0);signal(SIGINT,on_signal);signal(SIGTERM,on_signal);double begin=now_s(),last_draw=begin,last_adapt=begin;uint64_t last_tokens=net.tokens,adapt_tokens=net.tokens,last_adapt_update=net.updates;double tps=0,best=net.loss_ema>0?net.loss_ema:1e30,previous_tps=0;int paused=0;size_t cursor=0;uint64_t last_saved=net.updates;while(!stop_requested&&(!max_updates||net.updates<max_updates)){int key=getch();if(key=='q'||key=='Q')break;if(key==' ')paused=!paused;if(key=='+'||key=='=')net.lr=fminf(net.lr*1.15f,0.05f);if(key=='-'||key=='_')net.lr=fmaxf(net.lr/1.15f,0.000001f);if(key=='s'||key=='S'){if(save_checkpoint(&net,ckpt))beep();else last_saved=net.updates;}if(key=='e'||key=='E'){if(export_model(&net,out))beep();}
+  if(!paused){if(cursor+net.seq+1>=len)cursor=0;train_chunk(&net,data,len,cursor);cursor+=net.seq;if(net.loss_ema<best)best=net.loss_ema;if(save_every&&net.updates-last_saved>=save_every){(void)save_checkpoint(&net,ckpt);last_saved=net.updates;}}
+  double now=now_s();if(now-last_adapt>2.0){double current=(double)(net.tokens-adapt_tokens)/(now-last_adapt);if(autosize&&net.updates-last_adapt_update>=256){unsigned next=net.seq;if(previous_tps>0&&current<previous_tps*0.90&&next>8)next=next>16?16:8;else if((previous_tps==0||current>previous_tps*1.05)&&next<MAX_SEQ&&available_mem_mb()>96)next=next<16?16:32;if(next!=net.seq)(void)resize_seq(&net,next);}previous_tps=current;adapt_tokens=net.tokens;last_adapt_update=net.updates;last_adapt=now;}
+  if(now-last_draw>=1.0/60.0){tps=(double)(net.tokens-last_tokens)/(now-last_draw);draw(&net,now-begin,tps,best,(double)cursor/(double)len,paused,path,ckpt,out);last_tokens=net.tokens;last_draw=now;}}
+ endwin();(void)save_checkpoint(&net,ckpt);(void)export_model(&net,out);fprintf(stderr,"Stopped updates=%llu tokens=%llu loss=%.5f ema=%.5f lr=%.6f seq=%u\n",(unsigned long long)net.updates,(unsigned long long)net.tokens,net.loss,net.loss_ema,net.lr,net.seq);if(profile){double total=net.forward_s+net.backward_s;fprintf(stderr,"profile: forward %.3fs (%.1f%%), backward %.3fs (%.1f%%), train-core %.3fs\n",net.forward_s,total>0?100*net.forward_s/total:0.0,net.backward_s,total>0?100*net.backward_s/total:0.0,total);}free_net(&net);free(data);return 0;}
