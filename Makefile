@@ -8,6 +8,7 @@ TRAINER = a53train
 SRC = src/main.c src/model.c src/rnn.c
 
 all: $(TARGET) $(TRAINER)
+	@if command -v termux-elf-cleaner >/dev/null 2>&1; then termux-elf-cleaner --api-level 24 $(TARGET) $(TRAINER); else echo "termux-elf-cleaner not installed; skipping ELF cleanup"; fi
 
 $(TARGET): $(SRC) include/a53r.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_CFLAGS) $(SRC) -o $@ $(LDFLAGS) -lm
