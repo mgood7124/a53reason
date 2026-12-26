@@ -203,7 +203,7 @@ static void inference_ui(Net*n){
     if(rows>0)mvaddnstr(0,2,"A53Reason :: LIVE INFERENCE",cols>4?cols-4:1);
     if(rows>2){mvaddnstr(2,2,"Prompt:",cols>4?cols-4:1);move(3,2);addnstr(shown_prompt,cols>4?cols-4:1);}
     if(rows>5){mvaddnstr(5,2,"Completion (256 tokens max, temperature 0.8):",cols>4?cols-4:1);move(6,2);addnstr(shown_output,cols>4?cols-4:1);}
-    if(rows>rows-2&&rows>1)mvaddnstr(rows-2,2,"Press any key to return to training.",cols>4?cols-4:1);
+    if(rows>1)mvaddnstr(rows-2,2,"Press any key to return to training.",cols>4?cols-4:1);
     refresh();(void)getch();nodelay(stdscr,TRUE);
 }
 
