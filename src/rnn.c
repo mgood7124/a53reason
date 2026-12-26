@@ -72,7 +72,6 @@ int a53r_run(const A53RModel *m, const char *prompt, unsigned steps,
         matvec(m->wx,tmp,next,h,h,m->header->wx_scale);
         matvec(m->wh,state,logits,h,h,m->header->wh_scale);
         for(unsigned i=0;i<h;i++) state[i]=tanhf(next[i]+logits[i]+m->bh[i]);
-        (void)temperature;
     }
     output[used]='\0'; free(state); return (int)used;
 }
