@@ -20,7 +20,9 @@ make
 ./a53reason --help
 ```
 
-When available, the build automatically runs `termux-elf-cleaner --api-level 24` on both binaries to strip unsupported ELF metadata that can trigger Android linker warnings. You can also clean existing binaries manually with `termux-elf-cleaner --api-level 24 ./a53reason ./a53train`. This addresses ELF metadata warnings, not missing shared-library symbols or ABI incompatibilities.\n\nFor Cortex-A53 tuning: `make clean && make ARCH_CFLAGS=-mcpu=cortex-a53`.
+When available, the build automatically runs `termux-elf-cleaner --api-level 24` on both binaries to strip unsupported ELF metadata that can trigger Android linker warnings. You can also clean existing binaries manually with `termux-elf-cleaner --api-level 24 ./a53reason ./a53train`. This addresses ELF metadata warnings, not missing shared-library symbols or ABI incompatibilities.
+
+For Cortex-A53 tuning: `make clean && make ARCH_CFLAGS=-mcpu=cortex-a53`.
 
 ## Trainer
 
