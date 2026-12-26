@@ -189,8 +189,15 @@ static int infer_live(Net*n,const char*prompt,unsigned steps,float temperature,
             for(unsigned j=0;j<h;j++)z+=n->Wo[(size_t)k*h+j]*state[j];
             logits[k]=z;
         }
-        unsigned token=greedy?0u:infer_sample(logits,V,temperature);
-        if(greedy){for(unsigned k=1;k<V;k++)if(logits[k]>logits[token])token=k;}
+        /* This trainer uses a byte vocabulary, but diagnostics are text-oriented.
+         * Exclude NUL, terminal controls, and non-ASCII bytes from generated text. */
+        for(unsigned k=0;k<V;k++)
+            if(!(k==10u||(k>=32u&&k<=126u)))logits[k]=-1.0e30f;
+        unsigned token;
+        if(greedy){
+            token=10u;
+            for(unsigned k=32u;k<=126u;k++)if(logits[k]>logits[token])token=k;
+        }else token=infer_sample(logits,V,temperature);
         out[used++]=(unsigned char)token;
         const float*e=n->E+(size_t)token*h;
         for(unsigned i=0;i<h;i++)tmp[i]=e[i];
@@ -239,9 +246,9 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     int sn=infer_live(n,prompt,120u,0.8f,sampled,sizeof sampled,0);
     next_logits(n,prompt,probs);
     for(size_t i=0;i<len;i++)freq[corpus[i]]++;
-    unsigned order[8];for(unsigned i=0;i<8;i++){order[i]=i;for(unsigned j=i;j>0&&probs[order[j]]>probs[order[j-1]];j--){unsigned t=order[j];order[j]=order[j-1];order[j-1]=t;}}
-    /* Insertion-sort the actual top eight indices without allocating. */
-    for(unsigned i=0;i<V;i++){for(unsigned j=0;j<8;j++)if(probs[i]>probs[order[j]]){for(unsigned k=7;k>j;k--)order[k]=order[k-1];order[j]=i;break;}}
+    unsigned order[V];for(unsigned i=0;i<V;i++)order[i]=i;
+    for(unsigned i=0;i<8;i++)for(unsigned j=i+1;j<V;j++)
+        if(probs[order[j]]>probs[order[i]]){unsigned t=order[i];order[i]=order[j];order[j]=t;}
     safe_display((const unsigned char*)prompt,strlen(prompt),safe,sizeof safe);
     safe_display(greedy,gn>0?(size_t)gn:0,greedy_text,sizeof greedy_text);
     safe_display(sampled,sn>0?(size_t)sn:0,sample_text,sizeof sample_text);
@@ -251,7 +258,7 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     if(rows>5){mvaddnstr(5,2,"Greedy (120 bytes):",w);draw_wrapped(6,2,w,rows>8?2:1,greedy_text);}
     if(rows>9){mvaddnstr(9,2,"Sampled (120 bytes, T=0.8):",w);draw_wrapped(10,2,w,rows>12?2:1,sample_text);}
     if(rows>13){mvaddnstr(13,2,"Top next-byte predictions:",w);unsigned limit=rows>28?8u:rows>23?5u:3u;for(unsigned i=0;i<limit&&14+(int)i<rows-4;i++){unsigned k=order[i];char label[80];if(k>=32&&k<127)snprintf(label,sizeof label,"  '%c'  %.2f%%",k,100.0f*probs[k]);else snprintf(label,sizeof label,"  0x%02X  %.2f%%",k,100.0f*probs[k]);mvaddnstr(14+(int)i,2,label,w);}}
-    if(rows>23){unsigned freq_order[5]={0,1,2,3,4};for(unsigned i=0;i<5;i++)for(unsigned j=i+1;j<5;j++)if(freq[freq_order[j]]>freq[freq_order[i]]){unsigned t=freq_order[i];freq_order[i]=freq_order[j];freq_order[j]=t;}char fline[256]="Corpus byte frequency:";size_t used=strlen(fline);for(unsigned i=0;i<5;i++){unsigned k=freq_order[i];int written;if(k==32)written=snprintf(fline+used,sizeof(fline)-used," space %.1f%%",len?100.0*(double)freq[k]/(double)len:0.0);else if(k>=33&&k<127)written=snprintf(fline+used,sizeof(fline)-used," '%c' %.1f%%",k,len?100.0*(double)freq[k]/(double)len:0.0);else written=snprintf(fline+used,sizeof(fline)-used," 0x%02X %.1f%%",k,len?100.0*(double)freq[k]/(double)len:0.0);if(written<0||(size_t)written>=sizeof(fline)-used)break;used+=(size_t)written;}mvaddnstr(rows-3,2,fline,w);}
+    if(rows>23){unsigned freq_order[V];for(unsigned i=0;i<V;i++)freq_order[i]=i;for(unsigned i=0;i<5;i++)for(unsigned j=i+1;j<V;j++)if(freq[freq_order[j]]>freq[freq_order[i]]){unsigned t=freq_order[i];freq_order[i]=freq_order[j];freq_order[j]=t;}char fline[256]="Corpus byte frequency:";size_t used=strlen(fline);for(unsigned i=0;i<5;i++){unsigned k=freq_order[i];int written;if(k==32)written=snprintf(fline+used,sizeof(fline)-used," space %.1f%%",len?100.0*(double)freq[k]/(double)len:0.0);else if(k>=33&&k<127)written=snprintf(fline+used,sizeof(fline)-used," '%c' %.1f%%",k,len?100.0*(double)freq[k]/(double)len:0.0);else written=snprintf(fline+used,sizeof(fline)-used," 0x%02X %.1f%%",k,len?100.0*(double)freq[k]/(double)len:0.0);if(written<0||(size_t)written>=sizeof(fline)-used)break;used+=(size_t)written;}mvaddnstr(rows-3,2,fline,w);}
     if(rows>1)mvaddnstr(rows-2,2,"Press any key to return.",w);
     refresh();(void)getch();nodelay(stdscr,TRUE);
 }
