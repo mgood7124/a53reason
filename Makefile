@@ -14,7 +14,7 @@ $(TARGET): $(SRC) include/a53r.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_CFLAGS) $(SRC) -o $@ $(LDFLAGS) -lm
 
 $(TRAINER): src/train_tui.c include/a53r.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_CFLAGS) src/train_tui.c src/model.c -o $@ $(LDFLAGS) -lm -lncurses
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_CFLAGS) -pthread src/train_tui.c src/model.c -o $@ $(LDFLAGS) -lm -lncurses -pthread
 
 clean:
 	rm -f $(TARGET) $(TRAINER) model.a53r a53reason.ckpt
