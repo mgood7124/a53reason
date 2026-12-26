@@ -26,7 +26,7 @@ For Cortex-A53 tuning: `make clean && make ARCH_CFLAGS=-mcpu=cortex-a53`.
 
 ## Trainer
 
-Run `./a53train --data corpus.txt --hidden 32 --seq 16`. The corpus must contain at least `seq + 1` bytes; the trainer now rejects shorter input rather than spinning without updates. The trainer includes atomic float checkpoints, resume, int8 A53R export, optional adaptive sequence length, profiling, and resource telemetry. See [docs/TRAINING.md](docs/TRAINING.md).
+Run `./a53train --data corpus.txt --hidden 32 --seq 16`. The corpus must contain at least `seq + 1` bytes; the trainer now rejects shorter input rather than spinning without updates. The trainer includes atomic float checkpoints, resume, int8 A53R export, optional adaptive sequence length, profiling, resource telemetry, and a validation-based overfit monitor with conservative automatic learning-rate reduction. Press `i` during training for inference diagnostics: fixed repeatable prompts, greedy-versus-sampled output, top next-byte probabilities, corpus byte-frequency context, and current validation loss. See [docs/TRAINING.md](docs/TRAINING.md).
 
 ## Inference
 
@@ -58,7 +58,7 @@ BENCH_STEPS=50000 sh scripts/a53.sh bench
 
 `build` runs ordinary `make` and preserves your model/checkpoint. The explicit `clean-build` command runs `make clean`, which removes both binaries and generated model/checkpoint files; use it only when you intend to discard those artifacts.
 
-A diagnostic pass checks files and prerequisites, not whether the model has learned useful language. The current 4 KiB corpus is suitable for exercising the training pipeline, but is far too small to expect coherent general text. Loss falling is evidence of fitting the corpus, not proof of generalization. The benchmark reports recurrent matrix-vector steps per second, not generated tokens per second.
+A diagnostic pass checks files and prerequisites, not whether the model has learned useful language. The included `corpus-replacement.txt` is an approximately 20 KiB original starter corpus with varied technical explanations, dialogue, short narrative, and general prose. It is intended for exercising the training pipeline and diagnostics, not for producing coherent general text or a production model. Loss falling is evidence of fitting the corpus, not proof of generalization. The benchmark reports recurrent matrix-vector steps per second, not generated tokens per second.
 
 ## Model format
 
