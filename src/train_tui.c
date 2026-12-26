@@ -359,6 +359,34 @@ static unsigned infer_sample(const float *logits,unsigned n,float temperature){
     }
     return n-1;
 }
+/* Top-k + nucleus sampling with a short-window repetition penalty.  This is
+ * diagnostic decoding only; it never changes training or validation loss. */
+static unsigned infer_sample_filtered(const float *logits,unsigned n,float temperature,
+                                      const unsigned char *history,size_t history_len){
+    unsigned order[V];
+    for(unsigned i=0;i<n;i++)order[i]=i;
+    for(unsigned i=0;i<n;i++)for(unsigned j=i+1;j<n;j++)
+        if(logits[order[j]]>logits[order[i]]){unsigned t=order[i];order[i]=order[j];order[j]=t;}
+    unsigned keep=n<32u?n:32u;
+    float adjusted[V];double weights[V],total=0.0;
+    for(unsigned i=0;i<keep;i++){
+        unsigned token=order[i],repeats=0;
+        size_t window=history_len<16u?history_len:16u;
+        for(size_t j=history_len-window;j<history_len;j++)
+            if(history[j]==token)repeats++;
+        adjusted[i]=logits[token]-0.45f*(float)repeats;
+    }
+    float mx=adjusted[0];
+    for(unsigned i=1;i<keep;i++)if(adjusted[i]>mx)mx=adjusted[i];
+    for(unsigned i=0;i<keep;i++){weights[i]=exp((double)(adjusted[i]-mx)/temperature);total+=weights[i];}
+    double cutoff=0.92*total,acc=0.0;unsigned nucleus=keep;
+    for(unsigned i=0;i<keep;i++){acc+=weights[i];if(acc>=cutoff){nucleus=i+1u;break;}}
+    total=0.0;for(unsigned i=0;i<nucleus;i++)total+=weights[i];
+    infer_rng^=infer_rng<<13;infer_rng^=infer_rng>>17;infer_rng^=infer_rng<<5;
+    double pick=((double)infer_rng/4294967296.0)*total;
+    for(unsigned i=0;i<nucleus;i++){pick-=weights[i];if(pick<=0.0)return order[i];}
+    return order[nucleus-1u];
+}
 static int infer_live(Net*n,const char*prompt,unsigned steps,float temperature,
                       unsigned char*out,size_t cap,int greedy){
     if(!n||!prompt||!out||cap<2||temperature<=0.0f)return -1;
@@ -399,7 +427,7 @@ static int infer_live(Net*n,const char*prompt,unsigned steps,float temperature,
             unsigned first=greedy==1?33u:1u;
             unsigned last=greedy==1?126u:V-1u;
             for(unsigned k=first;k<=last;k++)if(logits[k]>logits[token])token=k;
-        }else token=infer_sample(logits,V,temperature);
+        }else token=infer_sample_filtered(logits,V,temperature,out,used);
         out[used++]=(unsigned char)token;
         const float*e=n->E+(size_t)token*h;
         for(unsigned i=0;i<h;i++)tmp[i]=e[i];
@@ -544,7 +572,8 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
         if(val_loss>=0)mvprintw(3,2,"Train EMA %.4f | validation %.4f | ppl %.2f | gap %+.4f",n->loss_ema,val_loss,exp(fmin(val_loss,20.0)),val_loss-n->loss_ema);
         else mvprintw(3,2,"Train EMA %.4f | validation unavailable",n->loss_ema);
     }
-    if(rows>4)mvprintw(4,2,"LR %.6g | last loss %.4f | grad L2 %.3f | corpus %s bytes",n->lr,n->loss,n->grad_norm,corpus_text);
+    if(rows>4)mvprintw(4,2,"Optimizer: %s | LR %.6g | loss %.4f | grad %.3f",a53_optimizer_name(n->optimizer.type),n->lr,n->loss,n->grad_norm);
+    if(rows>5)mvprintw(5,2,"Corpus: %s bytes | decoding: top-k 32 / nucleus 0.92 / repeat penalty",corpus_text);
     if(rows>6){mvaddnstr(6,2,"Greedy unrestricted:",w);draw_wrapped(7,2,w,1,greedy_text);}
     if(rows>8){mvaddnstr(8,2,"Greedy printable:",w);draw_wrapped(9,2,w,1,printable_text);}
     if(rows>10){mvaddnstr(10,2,"Sampled (T=0.8):",w);draw_wrapped(11,2,w,1,sample_text);}
