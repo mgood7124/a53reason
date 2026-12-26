@@ -13,6 +13,8 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <sys/mman.h>
 
 #define V 256
 #define MAX_H 128
@@ -126,46 +128,52 @@ static double cpu_pressure(void){FILE*f=fopen("/proc/pressure/cpu","r");if(!f)re
  * 256 target bytes, spread across the held-out split. Each sampled window
  * starts with a zero recurrent state, matching the trainer's truncated
  * sequence boundaries. The result is a stable estimate, not a full pass. */
+/* Bounded, evenly distributed validation; runtime does not scale with corpus size. */
 static double eval_loss(Net*n,const unsigned char*data,size_t len){
-    if(!n||!data||len<2)return -1.0;
-    const size_t max_samples=256u;
-    size_t available=len-1u;
-    size_t samples=available<max_samples?available:max_samples;
-    size_t windows=(samples+(size_t)n->seq-1u)/(size_t)n->seq;
-    if(windows==0)windows=1;
-    float*mem=calloc((size_t)2*n->h+V,sizeof(float));
-    if(!mem)return -1.0;
-    float*state=mem,*next=state+n->h,*logits=next+n->h;
-    double loss=0.0;size_t count=0;
-    for(size_t w=0;w<windows;w++){
-        size_t begin=(w*available)/windows;
-        size_t end=((w+1u)*available)/windows;
-        if(end>begin+(size_t)n->seq)end=begin+(size_t)n->seq;
-        memset(state,0,(size_t)n->h*sizeof(float));
-        for(size_t t=begin;t<end;t++){
-            unsigned x=data[t],target=data[t+1u];
-            const float*e=n->E+(size_t)x*n->h;
-            for(unsigned i=0;i<n->h;i++){
-                float z=n->bh[i];
-                for(unsigned j=0;j<n->h;j++)
-                    z+=n->Wx[(size_t)i*n->h+j]*e[j]+n->Wh[(size_t)i*n->h+j]*state[j];
-                next[i]=tanhf(z);
-            }
-            float mx=-1.0e30f;
-            for(unsigned k=0;k<V;k++){
-                float z=n->bo[k];
-                for(unsigned j=0;j<n->h;j++)z+=n->Wo[(size_t)k*n->h+j]*next[j];
-                logits[k]=z;if(z>mx)mx=z;
-            }
-            double sum=0.0;
-            for(unsigned k=0;k<V;k++)sum+=exp((double)(logits[k]-mx));
-            loss+=(double)(mx-logits[target])+log(sum);
-            memcpy(state,next,(size_t)n->h*sizeof(float));count++;
-        }
-    }
-    free(mem);
-    return count?loss/(double)count:-1.0;
+ if(!n||!data||len<2)return -1.0;
+ const size_t max_samples=65536u;size_t available=len-1u;
+ size_t samples=available<max_samples?available:max_samples;
+ size_t windows=(samples+(size_t)n->seq-1u)/(size_t)n->seq;if(!windows)windows=1;
+ float*mem=calloc((size_t)2*n->h+V,sizeof(float));if(!mem)return -1.0;
+ float*state=mem,*next=state+n->h,*logits=next+n->h;double loss=0.0;size_t count=0;
+ for(size_t w=0;w<windows;w++){
+  size_t begin=(w*available)/windows,end=((w+1u)*available)/windows;
+  if(end>begin+(size_t)n->seq)end=begin+(size_t)n->seq;
+  memset(state,0,(size_t)n->h*sizeof(float));
+  for(size_t t=begin;t<end;t++){
+   unsigned x=data[t],target=data[t+1u];const float*e=n->E+(size_t)x*n->h;
+   for(unsigned i=0;i<n->h;i++){float z=n->bh[i];for(unsigned j=0;j<n->h;j++)z+=n->Wx[(size_t)i*n->h+j]*e[j]+n->Wh[(size_t)i*n->h+j]*state[j];next[i]=tanhf(z);}
+   float mx=-1.0e30f;for(unsigned k=0;k<V;k++){float z=n->bo[k];for(unsigned j=0;j<n->h;j++)z+=n->Wo[(size_t)k*n->h+j]*next[j];logits[k]=z;if(z>mx)mx=z;}
+   double sum=0.0;for(unsigned k=0;k<V;k++)sum+=exp((double)(logits[k]-mx));
+   loss+=(double)(mx-logits[target])+log(sum);memcpy(state,next,(size_t)n->h*sizeof(float));count++;
+  }
+ }
+ free(mem);return count?loss/(double)count:-1.0;
 }
+typedef struct{Net net;const unsigned char*data;size_t len;double train_ema;uint64_t update;}EvalJob;
+static pthread_mutex_t eval_mutex=PTHREAD_MUTEX_INITIALIZER;
+static int eval_running=0,eval_ready=0;
+static double eval_result=-1.0,eval_train_ema=0.0;static uint64_t eval_update=0;
+static void free_eval_job(EvalJob*j){free(j->net.E);free(j->net.Wx);free(j->net.Wh);free(j->net.Wo);free(j->net.bh);free(j->net.bo);free(j);}
+static void*eval_worker(void*arg){
+ EvalJob*j=(EvalJob*)arg;double result=eval_loss(&j->net,j->data,j->len);
+ pthread_mutex_lock(&eval_mutex);eval_result=result;eval_train_ema=j->train_ema;eval_update=j->update;eval_ready=1;eval_running=0;pthread_mutex_unlock(&eval_mutex);
+ free_eval_job(j);return NULL;
+}
+static int start_validation(Net*n,const unsigned char*data,size_t len){
+ pthread_mutex_lock(&eval_mutex);if(eval_running||eval_ready){pthread_mutex_unlock(&eval_mutex);return 0;}eval_running=1;pthread_mutex_unlock(&eval_mutex);
+ EvalJob*j=calloc(1,sizeof(*j));if(!j)goto fail;j->net.h=n->h;j->net.seq=n->seq;j->data=data;j->len=len;j->train_ema=n->loss_ema;j->update=n->updates;
+ size_t vh=(size_t)V*n->h,hh=(size_t)n->h*n->h;
+ #define SNAP(field,count) do{j->net.field=malloc((count)*sizeof(float));if(!j->net.field){free_eval_job(j);goto fail;}memcpy(j->net.field,n->field,(count)*sizeof(float));}while(0)
+ SNAP(E,vh);SNAP(Wx,hh);SNAP(Wh,hh);SNAP(Wo,vh);SNAP(bh,n->h);SNAP(bo,V);
+ #undef SNAP
+ pthread_t thread;if(pthread_create(&thread,NULL,eval_worker,j)!=0){free_eval_job(j);goto fail;}(void)pthread_detach(thread);return 1;
+fail:pthread_mutex_lock(&eval_mutex);eval_running=0;pthread_mutex_unlock(&eval_mutex);return -1;
+}
+static int take_validation(double*r,double*t,uint64_t*u){
+ pthread_mutex_lock(&eval_mutex);int ready=eval_ready;if(ready){*r=eval_result;*t=eval_train_ema;*u=eval_update;eval_ready=0;}pthread_mutex_unlock(&eval_mutex);return ready;
+}
+static int validation_busy(void){pthread_mutex_lock(&eval_mutex);int busy=eval_running||eval_ready;pthread_mutex_unlock(&eval_mutex);return busy;}
 static uint32_t infer_rng=0x91A53B7Du;
 static unsigned infer_sample(const float *logits,unsigned n,float temperature){
     float mx=logits[0];
@@ -436,9 +444,20 @@ static void safe_display_generated(const unsigned char*src,size_t len,char*dst,s
 }
 static void draw(Net*n,double elapsed,double tps,double best,double val_loss,double progress,int paused,int overfit_state,double gap,double val_delta,double train_delta,int auto_lr_active,float old_lr,unsigned auto_lr_count,const char*file,const char*ckpt,const char*out){int rows,cols;char tokens_text[32],updates_text[32];format_u64(tokens_text,sizeof tokens_text,n->tokens);format_u64(updates_text,sizeof updates_text,n->updates);getmaxyx(stdscr,rows,cols);erase();attron(A_BOLD);mvaddnstr(0,0," A53Reason :: TINY-RNN TRAINER ",cols-1);attroff(A_BOLD);mvhline(1,0,ACS_HLINE,cols);mvprintw(2,2,"Corpus: %.100s",file);mvprintw(3,2,"%s [q]uit [space]pause [up/down] LR [i]nfer [s]ave [e]xport",paused?"PAUSED":"TRAINING");mvprintw(5,2,"Elapsed       %9.1f s",elapsed);mvprintw(6,2,"Tokens        %s",tokens_text);mvprintw(7,2,"Updates       %s",updates_text);mvprintw(8,2,"Throughput    %9.1f tokens/s",tps);mvprintw(9,2,"Loss / EMA    %.4f / %.4f",n->loss,n->loss_ema);mvprintw(10,2,"Best EMA      %.4f",best);if(val_loss>=0)mvprintw(11,2,"Validation    %.4f (ppl %.2f)",val_loss,exp(fmin(val_loss,20.0)));else mvprintw(11,2,"Validation    unavailable (corpus too short)");mvprintw(12,2,"Gradient L2   %.3f (clip 5)",n->grad_norm);mvprintw(13,2,"LR / shape    %.6f  hidden=%u BPTT=%u",n->lr,n->h,n->seq);double mt=total_ram_mb(),mu=used_ram_mb(),ma=available_mem_mb(),st=total_swap_mb(),su=used_swap_mb(),sf=available_swap_mb();if(mt>=0&&ma>=0)mvprintw(14,2,"RAM used/avail %.0f / %.0f of %.0f MiB",mu,ma,mt);else mvprintw(14,2,"RAM RSS/avail  %.1f / unavailable MiB",read_mem_kb("VmRSS:")/1024.0);if(st>=0&&sf>=0)mvprintw(15,2,"Swap used/free %.0f / %.0f of %.0f MiB",su,sf,st);else mvprintw(15,2,"Swap           unavailable");double cp=cpu_pressure();if(cp>=0)mvprintw(16,2,"CPU pressure   %.1f%% avg10",cp);else mvprintw(16,2,"CPU pressure   unavailable (kernel interface)");mvprintw(17,2,"Compute        fwd %.1fs / bwd %.1fs",n->forward_s,n->backward_s);int bw=cols>12?cols-12:1,fill=(int)(progress*bw);mvprintw(18,2,"Corpus pass");mvaddch(19,2,'[');for(int i=0;i<bw-2;i++)addch(i<fill?'#':'-');addch(']');if(rows>21){mvhline(20,0,ACS_HLINE,cols);mvprintw(21,2,"Checkpoint: %.45s  Export: %.45s",ckpt,out);mvaddnstr(22,2,"60 Hz display cap; training runs continuously between refreshes.",cols-4);}if(rows>24){const char*status=overfit_state==3?"OVERFIT RISK":overfit_state==2?"WATCH VALIDATION":overfit_state==1?"HEALTHY TREND":"CALIBRATING";if(val_loss>=0)mvprintw(23,2,"Overfit: %s | gap %+.3f | val %+.3f | train %+.3f",status,gap,val_delta,train_delta);else mvprintw(23,2,"Overfit: CALIBRATING | waiting for validation split");}if(rows>25&&auto_lr_active)mvprintw(24,2,"AUTO LR: REDUCED %.6f -> %.6f (total reductions: %u)",old_lr,n->lr,auto_lr_count);if(rows>26){const char*tip=overfit_state==3?"Action: LR auto-reduced. Keep validation fixed; add varied text; watch recovery.":overfit_state==2?"Action: monitor next check; persistent divergence triggers automatic LR reduction.":overfit_state==1?"Good: no sustained divergence. Keep validation fixed and continue varied training.":"Tip: validation is needed to detect overfitting; use a fixed held-out split.";char help[320];(void)snprintf(help,sizeof help,"%s\nSignal: validation rising while training EMA falls; a positive gap alone is not proof.",tip);draw_wrapped(26,2,cols>4?cols-4:1,rows-26,help);}refresh();}
 int main(int argc,char**argv){const char*path=NULL,*ckpt="a53reason.ckpt",*out="model.a53r",*resume=NULL;unsigned hidden=32,seq=16;uint64_t max_updates=0,save_every=500;int autosize=0,profile=0;double memory_budget_mb=256.0;for(int i=1;i<argc;i++){if(!strcmp(argv[i],"--data")&&i+1<argc)path=argv[++i];else if(!strcmp(argv[i],"--hidden")&&i+1<argc)hidden=(unsigned)atoi(argv[++i]);else if(!strcmp(argv[i],"--seq")&&i+1<argc)seq=(unsigned)atoi(argv[++i]);else if(!strcmp(argv[i],"--updates")&&i+1<argc)max_updates=strtoull(argv[++i],NULL,10);else if(!strcmp(argv[i],"--checkpoint")&&i+1<argc)ckpt=argv[++i];else if(!strcmp(argv[i],"--output")&&i+1<argc)out=argv[++i];else if(!strcmp(argv[i],"--resume")&&i+1<argc)resume=argv[++i];else if(!strcmp(argv[i],"--save-every")&&i+1<argc)save_every=strtoull(argv[++i],NULL,10);else if(!strcmp(argv[i],"--auto-seq"))autosize=1;else if(!strcmp(argv[i],"--memory-budget")&&i+1<argc)memory_budget_mb=strtod(argv[++i],NULL);else if(!strcmp(argv[i],"--profile"))profile=1;else if(argv[i][0]!='-'&&!path)path=argv[i];else{fprintf(stderr,"Usage: %s [corpus-file] [--data corpus] [--hidden N] [--seq N] [--auto-seq] [--memory-budget MiB] [--updates N] [--checkpoint file] [--resume file] [--save-every N] [--output model.a53r] [--profile]\n",argv[0]);return 2;}}
- if(!path){fprintf(stderr,"--data corpus.txt is required\n");return 2;}if(memory_budget_mb<64.0||memory_budget_mb>1048576.0){fprintf(stderr,"--memory-budget must be between 64 and 1048576 MiB\\n");return 2;}if(autosize){double mb=available_mem_mb(),sw=available_swap_mb();double headroom=mb-memory_budget_mb;seq=(headroom>256.0&&(sw<0||sw>128.0))?32:headroom>96.0?16:8;}FILE*f=fopen(path,"rb");if(!f){perror(path);return 1;}if(fseek(f,0,SEEK_END)){fclose(f);return 1;}long sz=ftell(f);rewind(f);if(sz<2||sz>64*1024*1024){fprintf(stderr,"Corpus must be 2 bytes to 64 MiB\n");fclose(f);return 1;}unsigned char*data=malloc((size_t)sz);if(!data){fclose(f);return 1;}size_t len=fread(data,1,(size_t)sz,f);fclose(f);size_t train_len=len,validation_len=0;const unsigned char*validation=NULL;if(len>=2u*((size_t)seq+2u)){train_len=(len*9u)/10u;if(train_len<=(size_t)seq+1u||len-train_len<=(size_t)seq){train_len=len;}else{validation=data+train_len;validation_len=len-train_len;}}if(len<=(size_t)seq){fprintf(stderr,"Corpus too short: need at least %u bytes for BPTT=%u (got %zu). Lower --seq or provide a longer corpus.\n",seq+1,seq,len);free(data);return 2;}Net net;if(alloc_net(&net,hidden,seq)){fprintf(stderr,"allocation failed\n");free(data);return 1;}if(resume&&load_checkpoint(&net,resume)){fprintf(stderr,"Cannot load checkpoint (hidden size must match)\n");free_net(&net);free(data);return 1;}double val_loss=validation?eval_loss(&net,validation,validation_len):-1.0;
- setlocale(LC_ALL,"");initscr();cbreak();noecho();keypad(stdscr,TRUE);nodelay(stdscr,TRUE);curs_set(0);signal(SIGINT,on_signal);signal(SIGTERM,on_signal);double begin=now_s(),last_draw=begin,last_adapt=begin;uint64_t last_tokens=net.tokens,adapt_tokens=net.tokens,last_adapt_update=net.updates;double tps=0,best=net.loss_ema>0?net.loss_ema:1e30,previous_tps=0,previous_val=val_loss,previous_train=net.loss_ema,val_delta=0.0,train_delta=0.0,gap=val_loss>=0?val_loss-net.loss_ema:0.0;unsigned divergent_checks=0,auto_lr_count=0;int overfit_state=0,paused=0,auto_lr_active=0;float auto_lr_old=0.0f;uint64_t last_auto_lr_update=0;size_t cursor=0;uint64_t last_saved=net.updates;while(!stop_requested&&(!max_updates||net.updates<max_updates)){int key=getch();if(key=='q'||key=='Q')break;if(key==' ')paused=!paused;if(key=='i'||key=='I'){int was_paused=paused;paused=1;show_inference_diagnostics(&net,data,len,validation,validation_len,val_loss,ckpt);paused=was_paused;last_draw=now_s();}if(key==KEY_UP)net.lr=fminf(net.lr*1.15f,0.05f);if(key==KEY_DOWN)net.lr=fmaxf(net.lr/1.15f,0.000001f);if(key=='s'||key=='S'){if(save_checkpoint(&net,ckpt))beep();else last_saved=net.updates;}if(key=='e'||key=='E'){if(export_model(&net,out))beep();}
-  if(!paused){if(cursor+net.seq+1>=train_len)cursor=0;train_chunk(&net,data,train_len,cursor);cursor+=net.seq;if(net.loss_ema<best)best=net.loss_ema;if(validation&&net.updates%500u==0){double next_val=eval_loss(&net,validation,validation_len);if(next_val>=0){val_delta=previous_val>=0?next_val-previous_val:0.0;train_delta=net.loss_ema-previous_train;gap=next_val-net.loss_ema;if(val_delta>0.015&&train_delta< -0.005)divergent_checks++;else if(val_delta< -0.015||train_delta>0.005)divergent_checks=0;previous_val=next_val;previous_train=net.loss_ema;val_loss=next_val;if(divergent_checks>=3&&gap>0.10)overfit_state=3;else if(divergent_checks>=1&&gap>0.03)overfit_state=2;else overfit_state=1;if(overfit_state==3&&net.updates-last_auto_lr_update>=2000u&&net.lr>0.000001f){auto_lr_old=net.lr;net.lr=fmaxf(net.lr*0.5f,0.000001f);auto_lr_count++;auto_lr_active=1;last_auto_lr_update=net.updates;divergent_checks=0;}}}if(save_every&&net.updates-last_saved>=save_every){(void)save_checkpoint(&net,ckpt);last_saved=net.updates;}}
+ if(!path){fprintf(stderr,"--data corpus.txt is required\n");return 2;}if(memory_budget_mb<64.0||memory_budget_mb>1048576.0){fprintf(stderr,"--memory-budget must be between 64 and 1048576 MiB\\n");return 2;}if(autosize){double mb=available_mem_mb(),sw=available_swap_mb();double headroom=mb-memory_budget_mb;seq=(headroom>256.0&&(sw<0||sw>128.0))?32:headroom>96.0?16:8;}FILE*f=fopen(path,"rb");if(!f){perror(path);return 1;}if(fseek(f,0,SEEK_END)){fclose(f);return 1;}long sz=ftell(f);rewind(f);if(sz<2||(uintmax_t)sz>(uintmax_t)SIZE_MAX){fprintf(stderr,"Corpus must be at least 2 bytes and fit the process address space\n");fclose(f);return 1;}size_t len=(size_t)sz;unsigned char*data=mmap(NULL,len,PROT_READ,MAP_PRIVATE,fileno(f),0);fclose(f);if(data==MAP_FAILED){perror("mmap corpus");return 1;}size_t train_len=len,validation_len=0;const unsigned char*validation=NULL;if(len>=2u*((size_t)seq+2u)){train_len=(len*9u)/10u;if(train_len<=(size_t)seq+1u||len-train_len<=(size_t)seq){train_len=len;}else{validation=data+train_len;validation_len=len-train_len;}}if(len<=(size_t)seq){fprintf(stderr,"Corpus too short: need at least %u bytes for BPTT=%u (got %zu). Lower --seq or provide a longer corpus.\n",seq+1,seq,len);munmap(data,len);return 2;}Net net;if(alloc_net(&net,hidden,seq)){fprintf(stderr,"allocation failed\n");munmap(data,len);return 1;}if(resume&&load_checkpoint(&net,resume)){fprintf(stderr,"Cannot load checkpoint (hidden size must match)\n");free_net(&net);free(data);return 1;}double val_loss=-1.0;
+ setlocale(LC_ALL,"");initscr();cbreak();noecho();keypad(stdscr,TRUE);nodelay(stdscr,TRUE);curs_set(0);signal(SIGINT,on_signal);signal(SIGTERM,on_signal);double begin=now_s(),last_draw=begin,last_adapt=begin;uint64_t last_tokens=net.tokens,adapt_tokens=net.tokens,last_adapt_update=net.updates;double tps=0,best=net.loss_ema>0?net.loss_ema:1e30,previous_tps=0,previous_val=-1.0,previous_train=net.loss_ema,val_delta=0.0,train_delta=0.0,gap=val_loss>=0?val_loss-net.loss_ema:0.0;unsigned divergent_checks=0,auto_lr_count=0;int overfit_state=0,paused=0,auto_lr_active=0;float auto_lr_old=0.0f;uint64_t last_auto_lr_update=0;size_t cursor=0;uint64_t last_saved=net.updates,last_eval_request=net.updates;if(validation)(void)start_validation(&net,validation,validation_len);while(!stop_requested&&(!max_updates||net.updates<max_updates)){int key=getch();if(key=='q'||key=='Q')break;if(key==' ')paused=!paused;if(key=='i'||key=='I'){int was_paused=paused;paused=1;show_inference_diagnostics(&net,data,len,validation,validation_len,val_loss,ckpt);paused=was_paused;last_draw=now_s();}if(key==KEY_UP)net.lr=fminf(net.lr*1.15f,0.05f);if(key==KEY_DOWN)net.lr=fmaxf(net.lr/1.15f,0.000001f);if(key=='s'||key=='S'){if(save_checkpoint(&net,ckpt))beep();else last_saved=net.updates;}if(key=='e'||key=='E'){if(export_model(&net,out))beep();}
+  if(!paused){if(cursor+net.seq+1>=train_len)cursor=0;train_chunk(&net,data,train_len,cursor);cursor+=net.seq;if(net.loss_ema<best)best=net.loss_ema;if(save_every&&net.updates-last_saved>=save_every){(void)save_checkpoint(&net,ckpt);last_saved=net.updates;}}
+  if(validation){
+   double cv,ct;uint64_t cu;
+   if(take_validation(&cv,&ct,&cu)&&cv>=0){
+    val_delta=previous_val>=0?cv-previous_val:0.0;train_delta=ct-previous_train;gap=cv-ct;
+    if(val_delta>0.015&&train_delta< -0.005)divergent_checks++;else if(val_delta< -0.015||train_delta>0.005)divergent_checks=0;
+    previous_val=cv;previous_train=ct;val_loss=cv;
+    if(divergent_checks>=3&&gap>0.10)overfit_state=3;else if(divergent_checks>=1&&gap>0.03)overfit_state=2;else overfit_state=1;
+    if(overfit_state==3&&net.updates-last_auto_lr_update>=2000u&&net.lr>0.000001f){auto_lr_old=net.lr;net.lr=fmaxf(net.lr*0.5f,0.000001f);auto_lr_count++;auto_lr_active=1;last_auto_lr_update=net.updates;divergent_checks=0;}
+   }
+   if(net.updates-last_eval_request>=500u&&!validation_busy())if(start_validation(&net,validation,validation_len)>0)last_eval_request=net.updates;
+  }
   double now=now_s();if(now-last_adapt>2.0){double current=(double)(net.tokens-adapt_tokens)/(now-last_adapt);if(autosize&&net.updates-last_adapt_update>=256){unsigned next=net.seq;if(previous_tps>0&&current<previous_tps*0.90&&next>8)next=next>16?16:8;else if((previous_tps==0||current>previous_tps*1.05)&&next<MAX_SEQ&&available_mem_mb()>memory_budget_mb+96.0&&(available_swap_mb()<0||available_swap_mb()>128.0))next=next<16?16:32;if(next!=net.seq)(void)resize_seq(&net,next);}previous_tps=current;adapt_tokens=net.tokens;last_adapt_update=net.updates;last_adapt=now;}
   if(now-last_draw>=1.0/60.0){tps=(double)(net.tokens-last_tokens)/(now-last_draw);draw(&net,now-begin,tps,best,val_loss,(double)cursor/(double)train_len,paused,overfit_state,gap,val_delta,train_delta,auto_lr_active,auto_lr_old,auto_lr_count,path,ckpt,out);last_tokens=net.tokens;last_draw=now;}}
- endwin();(void)save_checkpoint(&net,ckpt);(void)export_model(&net,out);char final_updates[32],final_tokens[32];format_u64(final_updates,sizeof final_updates,net.updates);format_u64(final_tokens,sizeof final_tokens,net.tokens);fprintf(stderr,"Stopped updates=%s tokens=%s loss=%.5f ema=%.5f lr=%.6f seq=%u\\n",final_updates,final_tokens,net.loss,net.loss_ema,net.lr,net.seq);if(profile){double total=net.forward_s+net.backward_s;fprintf(stderr,"profile: forward %.3fs (%.1f%%), backward %.3fs (%.1f%%), train-core %.3fs\n",net.forward_s,total>0?100*net.forward_s/total:0.0,net.backward_s,total>0?100*net.backward_s/total:0.0,total);}free_net(&net);free(data);return 0;}
+ endwin();(void)save_checkpoint(&net,ckpt);(void)export_model(&net,out);char final_updates[32],final_tokens[32];format_u64(final_updates,sizeof final_updates,net.updates);format_u64(final_tokens,sizeof final_tokens,net.tokens);fprintf(stderr,"Stopped updates=%s tokens=%s loss=%.5f ema=%.5f lr=%.6f seq=%u\\n",final_updates,final_tokens,net.loss,net.loss_ema,net.lr,net.seq);if(profile){double total=net.forward_s+net.backward_s;fprintf(stderr,"profile: forward %.3fs (%.1f%%), backward %.3fs (%.1f%%), train-core %.3fs\n",net.forward_s,total>0?100*net.forward_s/total:0.0,net.backward_s,total>0?100*net.backward_s/total:0.0,total);}free_net(&net);while(validation_busy()){struct timespec wait={0,10000000L};nanosleep(&wait,NULL);}munmap(data,len);return 0;}
