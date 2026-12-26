@@ -67,3 +67,21 @@ See [docs/FORMAT.md](docs/FORMAT.md). Matrices are row-major signed int8 with on
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+### Remove generated logs and checkpoints
+
+From the repository directory, preview the files that would be removed:
+
+```sh
+sh scripts/clean-artifacts.sh --dry-run
+```
+
+Run interactively to confirm deletion, or pass `--yes` to skip the prompt:
+
+```sh
+sh scripts/clean-artifacts.sh
+sh scripts/clean-artifacts.sh --yes
+```
+
+The script scans only the repository root and removes generated `*.log`, `*.ckpt`, and `*.a53r` files. It does not remove source files, corpora, the `.goal` configuration, or training binaries. Stop training before cleanup; deleting a checkpoint while the trainer is running can interfere with saving or recovery.
