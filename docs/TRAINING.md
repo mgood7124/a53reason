@@ -25,10 +25,29 @@ The checkpoint stores weights, update/token counters, learning rate, and EMA los
 
 ## Adaptive sequence length and telemetry
 
-`--auto-seq` selects an initial BPTT length from `/proc/meminfo` and can resize the training workspaces between 8, 16, and 32 steps based on recent measured throughput and available memory. It is a conservative heuristic, not a guarantee of optimality. `--profile` prints accumulated forward/backward compute time on exit. The dashboard reports process RSS, system available memory, CPU pressure (when the kernel exposes `/proc/pressure/cpu`), and throughput. Missing `/proc` interfaces are displayed as unavailable.
+`--auto-seq` selects an initial BPTT length from `/proc/meminfo` and can resize the training workspaces between 8, 16, and 32 steps based on recent measured throughput and available memory. `--memory-budget MiB` sets a minimum free-RAM reserve (default 256 MiB) that adaptive sizing must preserve; the trainer refuses values below 64 MiB. It is a conservative heuristic, not a guarantee of optimality. `--profile` prints accumulated forward/backward compute time on exit. The dashboard reports process RSS, system available memory, CPU pressure (when the kernel exposes `/proc/pressure/cpu`), and throughput. Missing `/proc` interfaces are displayed as unavailable.
 
 The display is capped at 60 refreshes per second; training is not throttled to 60 updates per second. The throughput figure is training bytes/tokens processed per second, not generated inference tokens/sec.
 
 Controls: `q` quit, space pause/resume, `+`/`-` adjust learning rate, `s` save checkpoint, `e` export inference model.
 
 This is a small byte-prediction training experiment, not a finished reasoning model. Use a substantial, clean corpus and evaluate generated output before treating the result as useful.
+
+## Choosing BPTT empirically
+
+Run the repeatable comparison from the repository root:
+
+```sh
+pkg install util-linux
+chmod +x scripts/bench-bptt.sh
+UPDATES=1000 scripts/bench-bptt.sh corpus.txt
+```
+
+The script compares hidden=32 with BPTT 8, 16, and 32, using separate checkpoint/export files under `bench-bptt/`. Compare training tokens/sec, final EMA loss, and forward/backward timings. Keep the setting that improves throughput without materially worsening loss or exhausting the configured RAM reserve. For a conservative adaptive run, use:
+
+```sh
+./a53train --data corpus.txt --hidden 32 --auto-seq --memory-budget 256 \
+  --checkpoint a53reason.ckpt --save-every 500 --output model.a53r --profile
+```
+
+A fair quality comparison still requires a held-out validation corpus: training loss on the same bytes used for updates cannot measure generalization. This trainer's current reported loss is training loss, not validation loss.
