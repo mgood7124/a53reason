@@ -122,29 +122,49 @@ static double used_ram_mb(void){double t=total_ram_mb(),a=available_mem_mb();ret
 static double used_swap_mb(void){double t=total_swap_mb(),f=available_swap_mb();return t>=0&&f>=0?t-f:-1;}
 static double cpu_pressure(void){FILE*f=fopen("/proc/pressure/cpu","r");if(!f)return -1;char line[256];double v=-1;while(fgets(line,sizeof line,f))if(sscanf(line,"some avg10=%lf",&v)==1)break;fclose(f);return v;}
 
+/* Keep validation checks responsive on low-power devices. Evaluate up to
+ * 256 target bytes, spread across the held-out split. Each sampled window
+ * starts with a zero recurrent state, matching the trainer's truncated
+ * sequence boundaries. The result is a stable estimate, not a full pass. */
 static double eval_loss(Net*n,const unsigned char*data,size_t len){
     if(!n||!data||len<2)return -1.0;
-    unsigned h=n->h;
-    float*mem=calloc((size_t)2*h+V,sizeof(float));
+    const size_t max_samples=256u;
+    size_t available=len-1u;
+    size_t samples=available<max_samples?available:max_samples;
+    size_t windows=(samples+(size_t)n->seq-1u)/(size_t)n->seq;
+    if(windows==0)windows=1;
+    float*mem=calloc((size_t)2*n->h+V,sizeof(float));
     if(!mem)return -1.0;
-    float*state=mem,*next=state+h,*logits=next+h;
+    float*state=mem,*next=state+n->h,*logits=next+n->h;
     double loss=0.0;size_t count=0;
-    for(size_t t=0;t+1<len;t++){
-        if(t%(size_t)n->seq==0)memset(state,0,(size_t)h*sizeof(float));
-        unsigned x=data[t],target=data[t+1];
-        const float*e=n->E+(size_t)x*h;
-        for(unsigned i=0;i<h;i++){
-            float z=n->bh[i];
-            for(unsigned j=0;j<h;j++)z+=n->Wx[(size_t)i*h+j]*e[j]+n->Wh[(size_t)i*h+j]*state[j];
-            next[i]=tanhf(z);
+    for(size_t w=0;w<windows;w++){
+        size_t begin=(w*available)/windows;
+        size_t end=((w+1u)*available)/windows;
+        if(end>begin+(size_t)n->seq)end=begin+(size_t)n->seq;
+        memset(state,0,(size_t)n->h*sizeof(float));
+        for(size_t t=begin;t<end;t++){
+            unsigned x=data[t],target=data[t+1u];
+            const float*e=n->E+(size_t)x*n->h;
+            for(unsigned i=0;i<n->h;i++){
+                float z=n->bh[i];
+                for(unsigned j=0;j<n->h;j++)
+                    z+=n->Wx[(size_t)i*n->h+j]*e[j]+n->Wh[(size_t)i*n->h+j]*state[j];
+                next[i]=tanhf(z);
+            }
+            float mx=-1.0e30f;
+            for(unsigned k=0;k<V;k++){
+                float z=n->bo[k];
+                for(unsigned j=0;j<n->h;j++)z+=n->Wo[(size_t)k*n->h+j]*next[j];
+                logits[k]=z;if(z>mx)mx=z;
+            }
+            double sum=0.0;
+            for(unsigned k=0;k<V;k++)sum+=exp((double)(logits[k]-mx));
+            loss+=(double)(mx-logits[target])+log(sum);
+            memcpy(state,next,(size_t)n->h*sizeof(float));count++;
         }
-        float mx=-1.0e30f;
-        for(unsigned k=0;k<V;k++){float z=n->bo[k];for(unsigned j=0;j<h;j++)z+=n->Wo[(size_t)k*h+j]*next[j];logits[k]=z;if(z>mx)mx=z;}
-        double sum=0.0;for(unsigned k=0;k<V;k++)sum+=exp((double)(logits[k]-mx));
-        loss+=(double)(mx-logits[target])+log(sum);
-        memcpy(state,next,(size_t)h*sizeof(float));count++;
     }
-    free(mem);return count?loss/(double)count:-1.0;
+    free(mem);
+    return count?loss/(double)count:-1.0;
 }
 static uint32_t infer_rng=0x91A53B7Du;
 static unsigned infer_sample(const float *logits,unsigned n,float temperature){
