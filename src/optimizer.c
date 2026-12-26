@@ -46,7 +46,8 @@ int a53_optimizer_step(A53Optimizer*o,float*p[6],const float*g[6],const size_t c
  o->step++;double b1=0.9,b2=0.999,b3=0.9999,alpha=5.0,eps=1e-8;
  double c1=1.0-pow(b1,(double)o->step),c2=1.0-pow(b2,(double)o->step),c3=1.0-pow(b3,(double)o->step);
  size_t off=0;
- for(unsigned group=0;group<6;group++)for(size_t j=0;j<c[group];j++){
+ for(unsigned group=0;group<6;group++){
+  for(size_t j=0;j<c[group];j++){
   size_t q=off+j;float grad=(float)((double)g[group][j]*gs),w=p[group][j];
   if(o->type==A53_OPT_LION){
    float update=(float)(b1*(double)o->m1[q]+(1.0-b1)*(double)grad);
@@ -66,7 +67,8 @@ int a53_optimizer_step(A53Optimizer*o,float*p[6],const float*g[6],const size_t c
    w-=lr*(float)(mhat/(sqrt(vhat)+eps));
   }
   p[group][j]=w;
+  }
+  off+=c[group];
  }
- off+=c[group];
  return 0;
 }
