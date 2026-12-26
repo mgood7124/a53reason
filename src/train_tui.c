@@ -219,9 +219,11 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     unsigned char greedy[257],sampled[257];float probs[V];unsigned freq[V]={0};
     int rows,cols; nodelay(stdscr,FALSE);echo();curs_set(1);erase();getmaxyx(stdscr,rows,cols);
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",cols>4?cols-4:1);
-    if(rows>2)mvaddnstr(2,2,"Prompt (or type a repeatable test prompt):",cols>4?cols-4:1);
+    if(rows>2)mvaddnstr(2,2,"Prompt: 1=computer, 2=reasoning, 3=network, 4=learning; or custom text",cols>4?cols-4:1);
     if(rows>3){move(3,2);addstr("> ");(void)getnstr(prompt,(int)sizeof(prompt)-1);}
     noecho();curs_set(0);
+    if(prompt[0]&&prompt[1]=='\\0'){const char*presets[]={ "","A computer follows instructions","A useful explanation begins","A network sends data","Learning improves when" };if(prompt[0]>='1'&&prompt[0]<='4')snprintf(prompt,sizeof prompt,"%s",presets[(unsigned)(prompt[0]-'0')]);}
+    if(!prompt[0])snprintf(prompt,sizeof prompt,"A computer follows instructions");
     int gn=infer_live(n,prompt,120u,0.8f,greedy,sizeof greedy,1);
     int sn=infer_live(n,prompt,120u,0.8f,sampled,sizeof sampled,0);
     next_logits(n,prompt,probs);
@@ -234,7 +236,7 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     safe_display(sampled,sn>0?(size_t)sn:0,sample_text,sizeof sample_text);
     erase();getmaxyx(stdscr,rows,cols);int w=cols>4?cols-4:1;
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",w);
-    if(rows>2){mvprintw(2,2,"Prompt: %.220s",safe);mvprintw(3,2,"Validation loss: %.4f | perplexity: %.2f",val_loss,exp(fmin(val_loss,20.0)));}
+    if(rows>2){mvprintw(2,2,"Prompt: %.220s",safe);if(val_loss>=0)mvprintw(3,2,"Validation loss: %.4f | perplexity: %.2f",val_loss,exp(fmin(val_loss,20.0)));else mvaddnstr(3,2,"Validation loss: unavailable",w);}
     if(rows>5){mvaddnstr(5,2,"Greedy (120 bytes):",w);draw_wrapped(6,2,w,rows>8?2:1,greedy_text);}
     if(rows>9){mvaddnstr(9,2,"Sampled (120 bytes, T=0.8):",w);draw_wrapped(10,2,w,rows>12?2:1,sample_text);}
     if(rows>13){mvaddnstr(13,2,"Top next-byte predictions:",w);for(unsigned i=0;i<8&&14+(int)i<rows-2;i++){unsigned k=order[i];char label[80];if(k>=32&&k<127)snprintf(label,sizeof label,"  '%c'  %.2f%%",k,100.0f*probs[k]);else snprintf(label,sizeof label,"  0x%02X  %.2f%%",k,100.0f*probs[k]);mvaddnstr(14+(int)i,2,label,w);}}
