@@ -526,9 +526,8 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     for(size_t i=0;i<len;i++)freq[corpus[i]]++;
     unsigned order[V];for(unsigned i=0;i<V;i++)order[i]=i;
     for(unsigned i=0;i<8;i++)for(unsigned j=i+1;j<V;j++)if(probs[order[j]]>probs[order[i]]){unsigned t=order[i];order[i]=order[j];order[j]=t;}
-    double entropy=0.0,top5=0.0;
+    double entropy=0.0;
     for(unsigned i=0;i<V;i++)if(probs[i]>0.0f)entropy-=(double)probs[i]*(log((double)probs[i])/log(2.0));
-    for(unsigned i=0;i<5;i++)top5+=probs[order[i]];
     unsigned gu=0,gl=0,pu=0,pl=0,su=0,sl=0;double gs=0.0,ps=0.0,ss=0.0;
     generated_stats(greedy,gn>0?(size_t)gn:0,&gu,&gs,&gl);
     generated_stats(printable,pn>0?(size_t)pn:0,&pu,&ps,&pl);
@@ -675,7 +674,8 @@ static void draw(Net*n,double elapsed,double tps,double best,double val_loss,dou
     if(val_loss>=0)P(11,"Validation    %.4f (ppl %.2f)",val_loss,exp(fmin(val_loss,20.0)));
     else T(11,"Validation    unavailable (corpus too short)");
     P(12,"Gradient L2   %.3f (clip 5)",n->grad_norm);
-    P(13,"LR / shape    %.6f  hidden=%u BPTT=%u",n->lr,n->h,n->seq);\n    P(25,"Optimizer: %s (CPU)",a53_optimizer_name(n->optimizer.type));
+    P(13,"LR / shape    %.6f  hidden=%u BPTT=%u",n->lr,n->h,n->seq);
+    P(25,"Optimizer: %s (CPU)",a53_optimizer_name(n->optimizer.type));
     double mt=total_ram_mb(),mu=used_ram_mb(),ma=available_mem_mb();
     double st=total_swap_mb(),su=used_swap_mb(),sf=available_swap_mb();
     if(mt>=0&&ma>=0)P(14,"RAM used/avail %.0f / %.0f of %.0f MiB",mu,ma,mt);
@@ -749,4 +749,4 @@ int main(int argc,char**argv){const char*path=NULL,*ckpt="a53reason.ckpt",*out="
   }
   double now=now_s();if(now-last_adapt>2.0){double current=(double)(net.tokens-adapt_tokens)/(now-last_adapt);if(autosize&&net.updates-last_adapt_update>=256){unsigned next=net.seq;if(previous_tps>0&&current<previous_tps*0.90&&next>8)next=next>16?16:8;else if((previous_tps==0||current>previous_tps*1.05)&&next<MAX_SEQ&&available_mem_mb()>memory_budget_mb+96.0&&(available_swap_mb()<0||available_swap_mb()>128.0))next=next<16?16:32;if(next!=net.seq)(void)resize_seq(&net,next);}previous_tps=current;adapt_tokens=net.tokens;last_adapt_update=net.updates;last_adapt=now;}
   if(now-last_draw>=1.0/60.0){tps=(double)(net.tokens-last_tokens)/(now-last_draw);draw(&net,now-begin,tps,best,val_loss,(double)cursor/(double)train_len,paused,overfit_state,gap,val_delta,train_delta,auto_lr_active,auto_lr_old,auto_lr_count,&goals,save_every,goal_path,save_error,goal_save_error,goal_saved_index,goal_log_path,goal_log_error,path,ckpt,out);last_tokens=net.tokens;last_draw=now;}}
- endwin();(void)save_checkpoint(&net,ckpt);(void)export_model(&net,out);char final_updates[32],final_tokens[32];format_u64(final_updates,sizeof final_updates,net.updates);format_u64(final_tokens,sizeof final_tokens,net.tokens);fprintf(stderr,"Stopped updates=%s tokens=%s loss=%.5f ema=%.5f lr=%.6f seq=%u\n",final_updates,final_tokens,net.loss,net.loss_ema,net.lr,net.seq,a53_optimizer_name(net.optimizer.type));if(profile){double total=net.forward_s+net.backward_s;fprintf(stderr,"profile: forward %.3fs (%.1f%%), backward %.3fs (%.1f%%), train-core %.3fs\n",net.forward_s,total>0?100*net.forward_s/total:0.0,net.backward_s,total>0?100*net.backward_s/total:0.0,total);}free_net(&net);while(validation_busy()){struct timespec wait={0,10000000L};nanosleep(&wait,NULL);}munmap(data,len);return 0;}
+ endwin();(void)save_checkpoint(&net,ckpt);(void)export_model(&net,out);char final_updates[32],final_tokens[32];format_u64(final_updates,sizeof final_updates,net.updates);format_u64(final_tokens,sizeof final_tokens,net.tokens);fprintf(stderr,"Stopped updates=%s tokens=%s loss=%.5f ema=%.5f lr=%.6f seq=%u optimizer=%s\n",final_updates,final_tokens,net.loss,net.loss_ema,net.lr,net.seq,a53_optimizer_name(net.optimizer.type));if(profile){double total=net.forward_s+net.backward_s;fprintf(stderr,"profile: forward %.3fs (%.1f%%), backward %.3fs (%.1f%%), train-core %.3fs\n",net.forward_s,total>0?100*net.forward_s/total:0.0,net.backward_s,total>0?100*net.backward_s/total:0.0,total);}free_net(&net);while(validation_busy()){struct timespec wait={0,10000000L};nanosleep(&wait,NULL);}munmap(data,len);return 0;}
