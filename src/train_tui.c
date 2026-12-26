@@ -198,6 +198,7 @@ static int infer_live(Net*n,const char*prompt,unsigned steps,float temperature,
     free(mem);
     return (int)used;
 }
+static int draw_wrapped(int y,int x,int width,int max_lines,const char *text);
 static void next_logits(Net*n,const char*prompt,float*out){
     unsigned h=n->h;
     float*mem=calloc((size_t)3*h,sizeof(float));
