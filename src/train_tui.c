@@ -222,7 +222,7 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     if(rows>2)mvaddnstr(2,2,"Prompt: 1=computer, 2=reasoning, 3=network, 4=learning; or custom text",cols>4?cols-4:1);
     if(rows>3){move(3,2);addstr("> ");(void)getnstr(prompt,(int)sizeof(prompt)-1);}
     noecho();curs_set(0);
-    if(prompt[0]&&prompt[1]=='\\0'){const char*presets[]={ "","A computer follows instructions","A useful explanation begins","A network sends data","Learning improves when" };if(prompt[0]>='1'&&prompt[0]<='4')snprintf(prompt,sizeof prompt,"%s",presets[(unsigned)(prompt[0]-'0')]);}
+    if(prompt[0]&&prompt[1]=='\0'){const char*presets[]={ "","A computer follows instructions","A useful explanation begins","A network sends data","Learning improves when" };if(prompt[0]>='1'&&prompt[0]<='4')snprintf(prompt,sizeof prompt,"%s",presets[(unsigned)(prompt[0]-'0')]);}
     if(!prompt[0])snprintf(prompt,sizeof prompt,"A computer follows instructions");
     int gn=infer_live(n,prompt,120u,0.8f,greedy,sizeof greedy,1);
     int sn=infer_live(n,prompt,120u,0.8f,sampled,sizeof sampled,0);
