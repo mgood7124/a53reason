@@ -290,22 +290,28 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     noecho();curs_set(0);
     if(strcmp(prompt,"/q")==0){nodelay(stdscr,TRUE);return;}
     if(strcmp(prompt,"/s")==0){if(save_checkpoint(n,ckpt)==0)snprintf(prompt,sizeof prompt,"A computer follows instructions");else beep();}
-    if(prompt[0]&&prompt[1]=='\0'){const char*presets[]={"","A computer follows instructions","A useful explanation begins","A network sends data","Learning improves when"};if(prompt[0]>='1'&&prompt[0]<='4')snprintf(prompt,sizeof prompt,"%s",presets[(unsigned)(prompt[0]-'0')]);}
+    if(prompt[0]&&prompt[1]=='\\0'){const char*presets[]={"","A computer follows instructions","A useful explanation begins","A network sends data","Learning improves when"};if(prompt[0]>='1'&&prompt[0]<='4')snprintf(prompt,sizeof prompt,"%s",presets[(unsigned)(prompt[0]-'0')]);}
     if(!prompt[0])snprintf(prompt,sizeof prompt,"A computer follows instructions");
-    int gn=infer_live(n,prompt,120u,0.8f,greedy,sizeof greedy,1);
+    int gn=infer_live(n,prompt,120u,0.8f,greedy,sizeof greedy,2);
+    int pn=infer_live(n,prompt,120u,0.8f,printable,sizeof printable,1);
     int sn=infer_live(n,prompt,120u,0.8f,sampled,sizeof sampled,0);
-    next_logits(n,prompt,probs);\n    double baseline_loss=unigram_validation_loss(corpus,valid?((size_t)(valid-corpus)):len,valid,valid_len);\n    double context_tv=0.0;unsigned context_tops=0;context_sensitivity(n,prompt,&context_tv,&context_tops);
+    next_logits(n,prompt,probs);
+    double baseline_loss=unigram_validation_loss(corpus,valid?((size_t)(valid-corpus)):len,valid,valid_len);
+    double context_tv=0.0;unsigned context_tops=0;
+    context_sensitivity(n,prompt,&context_tv,&context_tops);
     for(size_t i=0;i<len;i++)freq[corpus[i]]++;
     unsigned order[V];for(unsigned i=0;i<V;i++)order[i]=i;
     for(unsigned i=0;i<8;i++)for(unsigned j=i+1;j<V;j++)if(probs[order[j]]>probs[order[i]]){unsigned t=order[i];order[i]=order[j];order[j]=t;}
     double entropy=0.0,top5=0.0;
     for(unsigned i=0;i<V;i++)if(probs[i]>0.0f)entropy-=(double)probs[i]*(log((double)probs[i])/log(2.0));
     for(unsigned i=0;i<5;i++)top5+=probs[order[i]];
-    unsigned gu=0,gl=0,su=0,sl=0;double gs=0.0,ss=0.0;
+    unsigned gu=0,gl=0,pu=0,pl=0,su=0,sl=0;double gs=0.0,ps=0.0,ss=0.0;
     generated_stats(greedy,gn>0?(size_t)gn:0,&gu,&gs,&gl);
+    generated_stats(printable,pn>0?(size_t)pn:0,&pu,&ps,&pl);
     generated_stats(sampled,sn>0?(size_t)sn:0,&su,&ss,&sl);
     safe_display((const unsigned char*)prompt,strlen(prompt),safe,sizeof safe);
-    safe_display_generated(greedy,gn>0?(size_t)gn:0,greedy_text,sizeof greedy_text);\n    safe_display_generated(printable,pn>0?(size_t)pn:0,printable_text,sizeof printable_text);
+    safe_display_generated(greedy,gn>0?(size_t)gn:0,greedy_text,sizeof greedy_text);
+    safe_display_generated(printable,pn>0?(size_t)pn:0,printable_text,sizeof printable_text);
     safe_display_generated(sampled,sn>0?(size_t)sn:0,sample_text,sizeof sample_text);
     erase();getmaxyx(stdscr,rows,cols);int w=cols>4?cols-4:1;
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",w);
@@ -316,15 +322,18 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
         else mvprintw(3,2,"Train EMA %.4f | validation unavailable",n->loss_ema);
     }
     if(rows>4)mvprintw(4,2,"LR %.6g | last loss %.4f | grad L2 %.3f | corpus %s bytes",n->lr,n->loss,n->grad_norm,corpus_text);
-    if(rows>6){mvaddnstr(6,2,"Greedy (120 bytes):",w);draw_wrapped(7,2,w,2,greedy_text);}
-    if(rows>10){mvaddnstr(10,2,"Sampled (120 bytes, T=0.8):",w);draw_wrapped(11,2,w,2,sample_text);}
-    if(rows>14)mvprintw(14,2,"Output diversity: greedy %u/256 bytes, %.1f%% spaces, max run %u",gu,gs,gl);
-    if(rows>15)mvprintw(15,2,"                  sampled %u/256 bytes, %.1f%% spaces, max run %u",su,ss,sl);
-    if(rows>16)mvprintw(16,2,"Next-byte: entropy %.2f bits | top-1 %.2f%% | top-5 %.1f%%",entropy,100.0*probs[order[0]],100.0*top5);
-    if(rows>18){
-        mvaddnstr(18,2,"Top next-byte predictions:",w);
-        unsigned limit=rows>30?8u:rows>25?5u:3u;
-        for(unsigned i=0;i<limit&&19+(int)i<rows-5;i++){unsigned k=order[i];char label[80];if(k>=32&&k<127)snprintf(label,sizeof label,"  '%c'  %.2f%%",k,100.0f*probs[k]);else snprintf(label,sizeof label,"  0x%02X  %.2f%%",k,100.0f*probs[k]);mvaddnstr(20+(int)i,2,label,w);}
+    if(rows>6){mvaddnstr(6,2,"Greedy unrestricted:",w);draw_wrapped(7,2,w,1,greedy_text);}
+    if(rows>8){mvaddnstr(8,2,"Greedy printable:",w);draw_wrapped(9,2,w,1,printable_text);}
+    if(rows>10){mvaddnstr(10,2,"Sampled (T=0.8):",w);draw_wrapped(11,2,w,1,sample_text);}
+    if(rows>13)mvprintw(13,2,"Diversity U/P/S: %u / %u / %u bytes",gu,pu,su);
+    if(rows>14)mvprintw(14,2,"Space %% U/P/S: %.1f / %.1f / %.1f | max run: %u / %u / %u",gs,ps,ss,gl,pl,sl);
+    if(rows>15)mvprintw(15,2,"Validation baseline: unigram %.4f | RNN %.4f | gain %+.4f",baseline_loss,val_loss,baseline_loss-val_loss);
+    if(rows>16)mvprintw(16,2,"Context sensitivity: mean TV %.3f | distinct top-1 %u/5",context_tv,context_tops);
+    if(rows>17)mvprintw(17,2,"Next-byte entropy %.2f bits | top-1 %.2f%% | top-5 %.1f%%",entropy,100.0*probs[order[0]],100.0*top5);
+    if(rows>19){
+        mvaddnstr(19,2,"Top next-byte predictions:",w);
+        unsigned limit=rows>31?8u:rows>26?5u:3u;
+        for(unsigned i=0;i<limit&&20+(int)i<rows-5;i++){unsigned k=order[i];char label[80];if(k>=32&&k<127)snprintf(label,sizeof label,"  '%c'  %.2f%%",k,100.0f*probs[k]);else snprintf(label,sizeof label,"  0x%02X  %.2f%%",k,100.0f*probs[k]);mvaddnstr(20+(int)i,2,label,w);}
     }
     if(rows>29){
         unsigned fo[V];for(unsigned i=0;i<V;i++)fo[i]=i;
@@ -336,7 +345,7 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     if(rows>1)mvaddnstr(rows-2,2,"/s + Enter save checkpoint | /q + Enter return",w);
     refresh();
     for(;;){
-        command[0]='\0';echo();curs_set(1);
+        command[0]='\\0';echo();curs_set(1);
         if(rows>0){move(rows-1,2);clrtoeol();addstr("> ");(void)getnstr(command,(int)sizeof(command)-1);}
         noecho();curs_set(0);
         if(strcmp(command,"/q")==0)break;
