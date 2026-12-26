@@ -8,7 +8,8 @@ usage() {
     cat <<'EOF'
 A53Reason Termux helper
   sh scripts/a53.sh setup       Install Termux packages and build
-  sh scripts/a53.sh build       Clean build (preserves model/checkpoint)
+  sh scripts/a53.sh build       Build without deleting model/checkpoint
+  sh scripts/a53.sh clean-build Clean build (deletes model/checkpoint)
   sh scripts/a53.sh train       Start fresh training
   sh scripts/a53.sh resume     Resume from a53reason.ckpt
   sh scripts/a53.sh infer TEXT Generate from a prompt
@@ -40,6 +41,10 @@ case "${1:-help}" in
         make
         ;;
     build)
+        make
+        ;;
+    clean-build)
+        echo 'WARNING: this removes model.a53r and a53reason.ckpt as well as binaries.'
         make clean
         make
         ;;
