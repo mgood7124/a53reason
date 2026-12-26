@@ -166,8 +166,8 @@ static int save_goal_checkpoint(Net*n,const char*base,const TrainingGoal*g,unsig
 static void goal_log_text(char*out,size_t cap,const char*in){
     size_t j=0;if(!cap)return;
     for(const unsigned char*p=(const unsigned char*)(in?in:"");*p&&j+1<cap;p++)
-        out[j]=(*p=='\t'||*p=='\\r'||*p=='\n')?' ': (char)*p, j++;
-    out[j]='\\0';
+        out[j]=(*p=='\t'||*p=='\r'||*p=='\n')?' ': (char)*p, j++;
+    out[j]='\0';
 }
 static int append_goal_log(const char*path,const char*event,const GoalConfig*g,
                            unsigned index,Net*n,const char*corpus,const char*ckpt,
