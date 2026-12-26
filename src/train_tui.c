@@ -195,8 +195,10 @@ static int infer_live(Net*n,const char*prompt,unsigned steps,float temperature,
             if(greedy==1&&!((k>=32u&&k<=126u)))logits[k]=-1.0e30f;\n            else if(greedy==0&&!((k>=32u&&k<=126u)||k==10u))logits[k]=-1.0e30f;
         unsigned token;
         if(greedy){
-            token=32u;
-            for(unsigned k=33u;k<=126u;k++)if(logits[k]>logits[token])token=k;
+            token=greedy==1?32u:0u;
+            unsigned first=greedy==1?33u:1u;
+            unsigned last=greedy==1?126u:V-1u;
+            for(unsigned k=first;k<=last;k++)if(logits[k]>logits[token])token=k;
         }else token=infer_sample(logits,V,temperature);
         out[used++]=(unsigned char)token;
         const float*e=n->E+(size_t)token*h;
