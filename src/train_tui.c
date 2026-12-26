@@ -572,6 +572,7 @@ static void draw(Net*n,double elapsed,double tps,double best,double val_loss,dou
     if(gi<goals->count){P(29,"GOAL %u/%u: %s",gi+1u,goals->count,goals->goals[gi].title);T(30,goals->goals[gi].description);P(31,"Milestone: %llu updates | progress %.1f%%",(unsigned long long)goals->goals[gi].updates,goals->goals[gi].updates?fmin(100.0,100.0*(double)n->updates/(double)goals->goals[gi].updates):100.0);}
     else{T(29,"GOALS COMPLETE: all configured update milestones reached.");P(30,"Continue toward validation loss below %.4f.",goals->target_validation);}
     if(save_every)P(32,"Auto-checkpoint: every %llu updates -> %.45s",(unsigned long long)save_every,ckpt);else T(32,"Auto-checkpoint: disabled (manual save with s)");
+    P(34,"Validation goal: below %.4f nats/byte",goals->target_validation);
     if(save_error)T(33,"WARNING: checkpoint save failed; check storage and permissions.");else if(save_every)T(33,"Checkpoint status: automatic saves enabled; final save on exit.");else T(33,"Checkpoint status: manual saves only; final save on exit.");
     P(35,"Goal config: %.60s",goal_path);T(37,"Mouse wheel: scroll | Up/Down: learning rate | q: quit");
 #undef P
