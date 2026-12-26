@@ -233,7 +233,7 @@ static void next_logits(Net*n,const char*prompt,float*out){
     free(mem);
 }
 static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t len,double val_loss,const char*ckpt){
-    char prompt[256]={0},safe[256],greedy_text[257],sample_text[257],command[32];
+    char prompt[256]={0},safe[256],greedy_text[512],sample_text[512],command[32];
     unsigned char greedy[257],sampled[257];float probs[V];unsigned freq[V]={0};
     int rows,cols; nodelay(stdscr,FALSE);echo();curs_set(1);erase();getmaxyx(stdscr,rows,cols);
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",cols>4?cols-4:1);
@@ -252,8 +252,8 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     for(unsigned i=0;i<8;i++)for(unsigned j=i+1;j<V;j++)
         if(probs[order[j]]>probs[order[i]]){unsigned t=order[i];order[i]=order[j];order[j]=t;}
     safe_display((const unsigned char*)prompt,strlen(prompt),safe,sizeof safe);
-    safe_display(greedy,gn>0?(size_t)gn:0,greedy_text,sizeof greedy_text);
-    safe_display(sampled,sn>0?(size_t)sn:0,sample_text,sizeof sample_text);
+    safe_display_generated(greedy,gn>0?(size_t)gn:0,greedy_text,sizeof greedy_text);
+    safe_display_generated(sampled,sn>0?(size_t)sn:0,sample_text,sizeof sample_text);
     erase();getmaxyx(stdscr,rows,cols);int w=cols>4?cols-4:1;
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",w);
     if(rows>1){char updates_text[32];format_u64(updates_text,sizeof updates_text,n->updates);mvprintw(1,2,"Training updates: %s",updates_text);}
@@ -311,6 +311,26 @@ static void safe_display(const unsigned char*src,size_t len,char*dst,size_t cap)
         if(c=='\n'||c=='\r'||c=='\t'||(c>=32&&c<127))dst[used++]=(char)c;
         else if(c>=128)dst[used++]=(char)c;
         else dst[used++]='.';
+    }
+    dst[used]='\0';
+}
+/* Render generated spaces visibly so repeated greedy spaces cannot masquerade
+ * as an empty result in the terminal diagnostics. */
+static void safe_display_generated(const unsigned char*src,size_t len,char*dst,size_t cap){
+    size_t used=0;
+    for(size_t i=0;i<len&&used+1<cap;i++){
+        unsigned char c=src[i];
+        if(c==' '){
+            if(used+2>=cap)break;
+            dst[used++]=(char)0xC2;
+            dst[used++]=(char)0xB7;
+        }else if(c=='\n'||c=='\r'||c=='\t'||(c>=32&&c<127)){
+            dst[used++]=(char)c;
+        }else if(c>=128){
+            dst[used++]=(char)c;
+        }else{
+            dst[used++]='.';
+        }
     }
     dst[used]='\0';
 }
