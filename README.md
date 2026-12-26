@@ -24,7 +24,11 @@ For Cortex-A53 tuning: `make clean && make ARCH_CFLAGS=-mcpu=cortex-a53`.
 
 ## Trainer
 
-Run `./a53train --data corpus.txt --hidden 32 --seq 16`. The trainer includes atomic float checkpoints, resume, int8 A53R export, optional adaptive sequence length, profiling, and resource telemetry. See [docs/TRAINING.md](docs/TRAINING.md).
+Run `./a53train --data corpus.txt --hidden 32 --seq 16`. The corpus must contain at least `seq + 1` bytes; the trainer now rejects shorter input rather than spinning without updates. The trainer includes atomic float checkpoints, resume, int8 A53R export, optional adaptive sequence length, profiling, and resource telemetry. See [docs/TRAINING.md](docs/TRAINING.md).
+
+## Inference
+
+Run `./run-inference.sh "your prompt"`. Generated tokens are bytes, not Unicode characters; default output escapes non-printable bytes as `\\xNN`. Use `HEX=1 ./run-inference.sh "prompt"` to inspect byte values, or `RAW=1` for unfiltered bytes. Set `TOKENS=200 TEMPERATURE=0.8` to tune generation. The CLI also supports `--temperature F`, `--hex`, and `--raw`. Temperature sampling is enabled by default; use `--temperature 0.0001` for effectively greedy selection.
 
 ## Model format
 
