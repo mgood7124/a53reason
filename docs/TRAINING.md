@@ -29,7 +29,7 @@ The checkpoint stores weights, update/token counters, learning rate, and EMA los
 
 The display is capped at 60 refreshes per second; training is not throttled to 60 updates per second. The throughput figure is training bytes/tokens processed per second, not generated inference tokens/sec.
 
-Controls: `q` quit, space pause/resume, `+`/`-` adjust learning rate, `i` pause and run a prompt against the current in-memory weights, `s` save checkpoint, `e` export inference model. Live inference accepts a prompt of up to 255 bytes and generates up to 256 bytes at temperature 0.8; it does not update weights or export/quantize them. Press any key after the completion to resume the previous training pause state.
+Controls: `q` quit, space pause/resume, Up/Down arrows adjust the learning rate (15% per press), `i` pause and run a prompt against the current in-memory weights, `s` save checkpoint, `e` export inference model. Live inference accepts a prompt of up to 255 bytes and generates up to 256 bytes at temperature 0.8; it does not update weights or export/quantize them. Press any key after the completion to resume the previous training pause state.
 
 This is a small byte-prediction training experiment, not a finished reasoning model. Use a substantial, clean corpus and evaluate generated output before treating the result as useful.
 
@@ -50,4 +50,8 @@ The script compares hidden=32 with BPTT 8, 16, and 32, using separate checkpoint
   --checkpoint a53reason.ckpt --save-every 500 --output model.a53r --profile
 ```
 
-A fair quality comparison still requires a held-out validation corpus: training loss on the same bytes used for updates cannot measure generalization. This trainer's current reported loss is training loss, not validation loss.
+## Validation and overfitting checks
+
+For sufficiently large corpora, the trainer automatically reserves the final 10% of the input file as a held-out validation segment; only the first 90% is used for gradient updates. The dashboard shows validation cross-entropy and perplexity separately from training loss. Validation is evaluated at startup and every 500 updates. It uses the current weights without modifying them. Very short corpora (less than roughly twice the BPTT window) are trained in full and show validation as unavailable.
+
+Watch the trend rather than a single value: if training loss keeps falling while validation loss rises for several evaluations, the model is beginning to overfit. Compare the same fixed inference prompts at checkpoints as a qualitative complement; stochastic completions can vary between runs.
