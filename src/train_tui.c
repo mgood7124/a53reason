@@ -246,6 +246,10 @@ static void generated_stats(const unsigned char *p,size_t n,unsigned *unique,dou
 }
 static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t len,double val_loss,const char*ckpt){
     char prompt[256]={0},safe[256],greedy_text[512],sample_text[512],command[32];
+    char updates_text[32],tokens_text[32],corpus_text[32];
+    format_u64(updates_text,sizeof updates_text,n->updates);
+    format_u64(tokens_text,sizeof tokens_text,n->tokens);
+    format_u64(corpus_text,sizeof corpus_text,(uint64_t)len);
     unsigned char greedy[257],sampled[257];float probs[V];unsigned freq[V]={0};
     int rows,cols;nodelay(stdscr,FALSE);echo();curs_set(1);erase();getmaxyx(stdscr,rows,cols);
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",cols>4?cols-4:1);
@@ -273,13 +277,13 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     safe_display_generated(sampled,sn>0?(size_t)sn:0,sample_text,sizeof sample_text);
     erase();getmaxyx(stdscr,rows,cols);int w=cols>4?cols-4:1;
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",w);
-    if(rows>1)mvprintw(1,2,"Updates %llu | tokens %llu | hidden %u | BPTT %u",(unsigned long long)n->updates,(unsigned long long)n->tokens,n->h,n->seq);
+    if(rows>1)mvprintw(1,2,"Updates %s | tokens %s | hidden %u | BPTT %u",updates_text,tokens_text,n->h,n->seq);
     if(rows>2)mvprintw(2,2,"Prompt: %.220s",safe);
     if(rows>3){
         if(val_loss>=0)mvprintw(3,2,"Train EMA %.4f | validation %.4f | ppl %.2f | gap %+.4f",n->loss_ema,val_loss,exp(fmin(val_loss,20.0)),val_loss-n->loss_ema);
         else mvprintw(3,2,"Train EMA %.4f | validation unavailable",n->loss_ema);
     }
-    if(rows>4)mvprintw(4,2,"LR %.6g | last loss %.4f | grad L2 %.3f | corpus %zu bytes",n->lr,n->loss,n->grad_norm,len);
+    if(rows>4)mvprintw(4,2,"LR %.6g | last loss %.4f | grad L2 %.3f | corpus %s bytes",n->lr,n->loss,n->grad_norm,corpus_text);
     if(rows>6){mvaddnstr(6,2,"Greedy (120 bytes):",w);draw_wrapped(7,2,w,2,greedy_text);}
     if(rows>10){mvaddnstr(10,2,"Sampled (120 bytes, T=0.8):",w);draw_wrapped(11,2,w,2,sample_text);}
     if(rows>14)mvprintw(14,2,"Output diversity: greedy %u/256 bytes, %.1f%% spaces, max run %u",gu,gs,gl);
