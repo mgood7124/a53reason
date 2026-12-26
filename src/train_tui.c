@@ -180,7 +180,8 @@ static int infer_live(Net*n,const char*prompt,unsigned steps,float temperature,
             for(unsigned j=0;j<h;j++)z+=n->Wo[(size_t)k*h+j]*state[j];
             logits[k]=z;
         }
-        unsigned token=greedy?0u:infer_sample(logits,V,temperature);\n        if(greedy){for(unsigned k=1;k<V;k++)if(logits[k]>logits[token])token=k;}
+        unsigned token=greedy?0u:infer_sample(logits,V,temperature);
+        if(greedy){for(unsigned k=1;k<V;k++)if(logits[k]>logits[token])token=k;}
         out[used++]=(unsigned char)token;
         const float*e=n->E+(size_t)token*h;
         for(unsigned i=0;i<h;i++)tmp[i]=e[i];
