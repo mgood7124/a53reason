@@ -254,6 +254,7 @@ static void show_inference_diagnostics(Net*n,const unsigned char*corpus,size_t l
     safe_display(sampled,sn>0?(size_t)sn:0,sample_text,sizeof sample_text);
     erase();getmaxyx(stdscr,rows,cols);int w=cols>4?cols-4:1;
     if(rows>0)mvaddnstr(0,2,"A53Reason :: INFERENCE DIAGNOSTICS",w);
+    if(rows>1){char updates_text[32];format_u64(updates_text,sizeof updates_text,n->updates);mvprintw(1,2,"Training updates: %s",updates_text);}
     if(rows>2){mvprintw(2,2,"Prompt: %.220s",safe);if(val_loss>=0)mvprintw(3,2,"Validation loss: %.4f | perplexity: %.2f",val_loss,exp(fmin(val_loss,20.0)));else mvaddnstr(3,2,"Validation loss: unavailable",w);}
     if(rows>5){mvaddnstr(5,2,"Greedy (120 bytes):",w);draw_wrapped(6,2,w,rows>8?2:1,greedy_text);}
     if(rows>9){mvaddnstr(9,2,"Sampled (120 bytes, T=0.8):",w);draw_wrapped(10,2,w,rows>12?2:1,sample_text);}
