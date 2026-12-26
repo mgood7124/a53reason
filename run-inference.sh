@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/sh
-set -eu
+set -eux
 
 if [ "$#" -eq 0 ]; then
     echo "Usage: $0 \"prompt text\""

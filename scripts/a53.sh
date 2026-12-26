@@ -32,8 +32,8 @@ case "${1:-help}" in
     help|-h|--help) usage ;;
     setup)
         if command -v pkg >/dev/null 2>&1; then
-            pkg update
-            pkg install clang make ncurses git termux-elf-cleaner
+            apt update # use apt as pkg auto updates every time
+            apt install clang make ncurses git termux-elf-cleaner
         else
             echo "This setup command expects Termux (pkg)." >&2
             exit 2
