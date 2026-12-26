@@ -35,6 +35,12 @@ Controls: `q` quit, space pause/resume, Up/Down arrows adjust the learning rate 
 
 This is a small byte-prediction training experiment, not a finished reasoning model. Use a substantial, clean corpus and evaluate generated output before treating the result as useful.
 
+## Stateful recurrent training
+
+Training now carries the hidden state from one contiguous BPTT chunk into the next, while detaching gradients at each chunk boundary. This is truncated BPTT with persistent forward context: the model can condition on more than the current 8/16/32-byte gradient window without retaining an unbounded computation graph. The state is reset only when the training stream wraps to the start of the corpus. Validation likewise keeps its hidden state across sampled contiguous windows rather than resetting it at every window.
+
+Fresh models use row-orthogonal recurrent weights with a 0.9 gain. This gives the recurrent pathway a controlled initial scale and reduces immediate signal decay compared with small independent random recurrent weights. Existing checkpoints retain their learned recurrent weights; the new initialization applies only when starting a new model. Checkpoints do not serialize the transient hidden-state carry, so resuming starts with a zero state and warms it from the corpus.
+
 ## Choosing BPTT empirically
 
 Run the repeatable comparison from the repository root:
