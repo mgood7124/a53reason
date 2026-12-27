@@ -11,7 +11,7 @@ UPDATES=${UPDATES:-20000}
 DURATION=${DURATION:-0}
 PROMPT=${PROMPT:-"The model"}
 LOOP_CKPT=${LOOP_CHECKPOINT:-looped-v3.a53x}
-DIFF_CKPT=${DIFFUSION_CHECKPOINT:-diffusion-v3.a53x}
+DIFF_CKPT=${DIFFUSION_CHECKPOINT:-diffusion-v5.a53x}
 
 usage() {
   cat <<'EOF'
@@ -28,7 +28,7 @@ corpus:         download and prepare larger public-domain train/validation text.
 Environment:
   DATA=corpus-replacement.txt  UPDATES=20000  DURATION=30m
   PROMPT="The model"           LOOP_CHECKPOINT=looped-v3.a53x
-  DIFFUSION_CHECKPOINT=diffusion-v3.a53x
+  DIFFUSION_CHECKPOINT=diffusion-v5.a53x
   TEMPERATURE=0.85              TOP_K=32
 
 Duration accepts seconds or s/m/h suffixes. DURATION=0 uses UPDATES.
