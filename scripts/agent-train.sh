@@ -12,7 +12,7 @@ trap 'rm -f "$TMP_DATA"' EXIT HUP INT TERM
 # Two copies modestly upweight tool traces without discarding general language data.
 cat "$BASE_DATA" "$TOOLS_DATA" "$TOOLS_DATA" > "$TMP_DATA"
 make a53train
-exec ./a53train --data "$TMP_DATA" --hidden "${HIDDEN:-64}" --auto-seq \
+./a53train --data "$TMP_DATA" --hidden "${HIDDEN:-64}" --auto-seq \
   --optimizer "${OPTIMIZER:-adamw}" --duration "${DURATION:-30m}" \
   --checkpoint "${CHECKPOINT:-agent.ckpt}" --save-every "${SAVE_EVERY:-500}" \
   --output "${MODEL:-agent.a53r}" --profile
