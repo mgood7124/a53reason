@@ -42,6 +42,7 @@ case "${1:-help}" in
   ;;
  infer)
   shift; [ "$#" -gt 0 ] || { echo 'Usage: sh scripts/a53.sh infer "prompt"' >&2; exit 2; }
+  make a53reason
   need_file "${CHECKPOINT:-agent-v1.a53x}"
   exec ./a53reason infer --checkpoint "${CHECKPOINT:-agent-v1.a53x}" --prompt "$*" --tokens "${TOKENS:-256}" --temperature "${TEMPERATURE:-0.8}"
   ;;
@@ -50,7 +51,7 @@ case "${1:-help}" in
   CHECKPOINT="${CHECKPOINT:-agent-v1.a53x}" TOKENS="${TOKENS:-512}" MAX_TURNS="${MAX_TURNS:-6}" sh scripts/agent.sh "$*"
   ;;
  eval) exec sh scripts/eval-agent.sh ;;
- bench) exec ./a53reason bench --steps "${BENCH_STEPS:-1000}" ;;
+ bench) make a53reason; exec ./a53reason bench --steps "${BENCH_STEPS:-1000}" ;;
  status)
   echo "A53Reason directory: $ROOT"
   for f in a53reason a53loop a53diff "${DATA:-corpus-replacement.txt}" "${CHECKPOINT:-agent-v1.a53x}" agent-memory.txt agent-trajectories.txt; do
