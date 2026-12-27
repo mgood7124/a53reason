@@ -24,3 +24,4 @@ jobs:
         run: |
           ./a53loop --help
           ./a53diff --help
+
