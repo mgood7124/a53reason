@@ -25,11 +25,11 @@
 #endif
 #define MAXN 1600000
 #if A53_DIFFUSION
-#define MAGIC "A53D5"
-#define CKPT_VERSION 5
+#define MAGIC "A53D6"
+#define CKPT_VERSION 6
 #else
-#define MAGIC "A53X3"
-#define CKPT_VERSION 3
+#define MAGIC "A53X4"
+#define CKPT_VERSION 4
 #endif
 #define B1 .9f
 #define B2 .999f
@@ -108,14 +108,15 @@ static void adam(uint64_t step,float lr){double normg=0;for(int i=0;i<NP;i++)nor
 static int save(const char*p,uint64_t updates){FILE*f=fopen(p,"wb");if(!f)return-1;char magic[8]={0};memcpy(magic,MAGIC,5);uint32_t meta[6]={CKPT_VERSION,A53_DIFFUSION,D,V,CTX,LOOPS};int ok=fwrite(magic,8,1,f)==1&&fwrite(meta,sizeof meta,1,f)==1&&fwrite(&updates,sizeof updates,1,f)==1&&fwrite(&opt_step,sizeof opt_step,1,f)==1&&fwrite(P,sizeof P,1,f)==1&&fwrite(M,sizeof M,1,f)==1&&fwrite(S,sizeof S,1,f)==1;int e=fclose(f);return ok&&!e?0:-1;}
 static int load(const char*p,uint64_t*u){FILE*f=fopen(p,"rb");if(!f)return-1;char magic[8];uint32_t m[6];uint64_t step;int ok=fread(magic,8,1,f)==1&&!memcmp(magic,MAGIC,5)&&fread(m,sizeof m,1,f)==1&&m[0]==CKPT_VERSION&&m[1]==A53_DIFFUSION&&m[2]==D&&m[3]==V&&m[4]==CTX&&m[5]==LOOPS&&fread(u,sizeof *u,1,f)==1&&fread(&step,sizeof step,1,f)==1&&fread(P,sizeof P,1,f)==1&&fread(M,sizeof M,1,f)==1&&fread(S,sizeof S,1,f)==1;fclose(f);if(ok)opt_step=step;return ok?0:-1;}
 static int corpus(const char*p,unsigned char**d,size_t*n){FILE*f=fopen(p,"rb");if(!f)return-1;if(fseek(f,0,SEEK_END)){fclose(f);return-1;}long z=ftell(f);if(z<CTX+2||fseek(f,0,SEEK_SET)){fclose(f);return-1;}*d=malloc((size_t)z);if(!*d){fclose(f);return-1;}*n=fread(*d,1,(size_t)z,f);fclose(f);return*n>=CTX+2?0:-1;}
+static int span_has(const unsigned char*p,size_t n,const char*s){size_t z=strlen(s);if(z>n)return 0;for(size_t i=0;i+z<=n;i++)if(!memcmp(p+i,s,z))return 1;return 0;}
 static int tool_label(const unsigned char*p,size_t n){
  if(n<8||memcmp(p,"TOOL ",5))return -1;
- const char*q=(const char*)p+5;
- if(strstr(q,"\"name\":\"calculator\""))return 0;
- if(strstr(q,"\"name\":\"clock\""))return 1;
- if(strstr(q,"\"name\":\"read_file\""))return 2;
- if(strstr(q,"\"name\":\"remember\""))return 3;
- if(strstr(q,"\"name\":\"memory_search\""))return 4;
+ p+=5;n-=5;
+ if(span_has(p,n,"\"name\":\"calculator\""))return 0;
+ if(span_has(p,n,"\"name\":\"clock\""))return 1;
+ if(span_has(p,n,"\"name\":\"read_file\""))return 2;
+ if(span_has(p,n,"\"name\":\"remember\""))return 3;
+ if(span_has(p,n,"\"name\":\"memory_search\""))return 4;
  return -1;
 }
 static int predict_action(const char*context,float*prob){
@@ -302,7 +303,9 @@ int main(int argc,char**argv){
  memcpy(P,keepP,sizeof P);memcpy(M,keepM,sizeof M);memcpy(S,keepS,sizeof S);opt_step=saved_step;
  double start=now(),sum=0;uint64_t done=0;
  while(done<steps&&(duration==0||now()-start<duration)){
-  size_t pos=CTX+(size_t)(rnd()%(uint32_t)(tn-CTX-1));unsigned char x[CTX];
+  size_t pos=CTX+(size_t)(rnd()%(uint32_t)(tn-CTX-1));
+  if((rnd()%4u)==0u){for(unsigned attempt=0;attempt<64;attempt++){size_t candidate=CTX+(size_t)(rnd()%(uint32_t)(tn-CTX-1));if(tool_label(d+candidate,tn-candidate)>=0){pos=candidate;break;}}}
+  unsigned char x[CTX];
 #if A53_DIFFUSION
   unsigned char mask[CTX]={0};
 #endif
