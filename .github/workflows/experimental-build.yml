@@ -14,6 +14,10 @@ on:
     paths:
       - 'src/experimental_v3.c'
       - 'Makefile'
+      - 'scripts/experimental.sh'
+      - 'scripts/looped.sh'
+      - 'scripts/diffusion.sh'
+      - 'scripts/prepare-corpus.sh'
       - '.github/workflows/experimental-build.yml'
 jobs:
   build:
@@ -25,7 +29,7 @@ jobs:
       - name: Build CPU experimental models
         run: make a53loop a53diff
       - name: Check shell syntax
-        run: sh -n scripts/experimental.sh scripts/looped.sh scripts/diffusion.sh scripts/prepare-corpus.sh
+        run: for f in scripts/experimental.sh scripts/looped.sh scripts/diffusion.sh scripts/prepare-corpus.sh; do sh -n "$f"; done
       - name: Check command-line interfaces
         run: |
           ./a53loop --help
