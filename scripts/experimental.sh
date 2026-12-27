@@ -45,7 +45,7 @@ run_diff_train() {
 }
 run_loop_infer() {
   echo "=== LOOPED: sample ==="
-  sh scripts/looped.sh infer --checkpoint "$LOOP_CKPT" --prompt "$PROMPT" "$@"
+  sh scripts/looped.sh infer --checkpoint "$LOOP_CKPT" --prompt "$PROMPT" --temperature "${TEMPERATURE:-0.85}" --top-k "${TOP_K:-32}" "$@"
 }
 run_diff_infer() {
   echo "=== DIFFUSION: sample ==="
