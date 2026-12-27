@@ -14,6 +14,6 @@ jobs:
         run: make a53reason a53loop a53diff
       - name: Check shell scripts
         run: |
-          for f in scripts/a53.sh scripts/agent.sh scripts/agent-train.sh scripts/generate-agent-data.sh scripts/test-agent.sh scripts/eval-agent.sh scripts/bench-transformer.sh scripts/doctor.sh; do sh -n "$f"; done
+          for f in build.sh bench.sh run-inference.sh train.sh train-resume.sh update_and_train.sh scripts/a53.sh scripts/agent.sh scripts/agent-train.sh scripts/generate-agent-data.sh scripts/test-agent.sh scripts/eval-agent.sh scripts/bench-transformer.sh scripts/doctor.sh; do sh -n "$f"; done
       - name: Deterministic agent tests
         run: sh scripts/test-agent.sh
