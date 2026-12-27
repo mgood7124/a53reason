@@ -217,7 +217,7 @@ static int execute_tool(const char*json,const char*workspace,const char*memory,c
 }
 static int log_trajectory(const char*path,const char*prompt,const char*call,const char*observation,int reward){
  FILE*f=fopen(path,"a");if(!f)return -1;
- fprintf(f,"\n[trajectory reward=%d]\nUser: %.500s\nAction: %.1000s\nObservation: %.1000s\n",reward,prompt,call,observation);
+ fprintf(f,"\n[trajectory reward=%d]\nUser: %.500s\nAssistant: TOOL %.1000s\nObservation: %.1000s\nAssistant: %s\n",reward,prompt,call,observation,reward?"FINAL: tool completed successfully.":"FINAL: tool returned an error.");
  return fclose(f);
 }
 static int add_context(char*ctx,size_t cap,size_t*used,const char*s){
@@ -259,11 +259,29 @@ static int agent_run(const char*prompt,const char*workspace,const char*memory,co
  printf("Agent stopped: action/context limit reached.\n");free(ctx);free(gen);free(obs);return 0;
 }
 
+static int self_test(void){
+ char out[2048];int failures=0;
+ if(calculator("19*23",out,sizeof out)||strcmp(out,"437")){fprintf(stderr,"FAIL calculator: %s\n",out);failures++;}
+ if(!calculator("1/0",out,sizeof out)){fprintf(stderr,"FAIL division-by-zero accepted\n");failures++;}
+ if(tool_label((const unsigned char*)"TOOL {\"name\":\"calculator\",\"expression\":\"1+1\"}",48)!=0){fprintf(stderr,"FAIL action label calculator\n");failures++;}
+ if(!safe_leaf("../README.md")||!safe_leaf("nested/file")||!safe_leaf("/etc/passwd")){fprintf(stderr,"FAIL path traversal guard\n");failures++;}
+ if(execute_tool("{\"name\":\"calculator\",\"expression\":\"8*(7+5)\"}",".","/tmp/a53reason-selftest-memory",out,sizeof out)||strcmp(out,"96")){fprintf(stderr,"FAIL tool dispatch: %s\n",out);failures++;}
+ char memory[128];snprintf(memory,sizeof memory,"/tmp/a53reason-memory-%ld",(long)getpid());unlink(memory);
+ if(execute_tool("{\"name\":\"remember\",\"value\":\"self-test memory marker\"}",".",memory,out,sizeof out)||execute_tool("{\"name\":\"memory_search\",\"query\":\"self-test memory marker\"}",".",memory,out,sizeof out)||!strstr(out,"self-test memory marker")){fprintf(stderr,"FAIL persistent memory\n");failures++;}
+ unlink(memory);
+ if(failures){fprintf(stderr,"agent self-test: %d failure(s)\n",failures);return 1;}
+ puts("agent self-test: all deterministic tool, schema, memory and path tests passed");return 0;
+}
+static int benchmark(unsigned steps){
+ unsigned char x[CTX]={0};float p[V],a[ACTIONS];for(unsigned i=0;i<CTX;i++)x[i]=(unsigned char)('a'+i%26);
+ double start=now();for(unsigned i=0;i<steps;i++){nt=0;(void)forward(x,NULL,0,0,CTX-1,p,a,-1);}
+ double elapsed=now()-start;printf("looped-transformer forward passes=%u elapsed=%.3fs rate=%.2f passes/s action_head=%d\n",steps,elapsed,elapsed>0?(double)steps/elapsed:0,ACTIONS);return 0;
+}
 int main(int argc,char**argv){
  const char*mode="train",*data="corpus-replacement.txt",*validation=NULL,*ckpt=A53_DIFFUSION?"diffusion-v5.a53x":"agent-v1.a53x",*prompt="The model",*workspace=".",*memory="agent-memory.txt",*replay="agent-trajectories.txt";
  uint64_t steps=20000,updates=0;double duration=0;unsigned tokens=512,max_turns=6;
  for(int i=1;i<argc;i++){
-  if(!strcmp(argv[i],"train")||!strcmp(argv[i],"resume")||!strcmp(argv[i],"infer")||!strcmp(argv[i],"agent"))mode=argv[i];
+  if(!strcmp(argv[i],"train")||!strcmp(argv[i],"resume")||!strcmp(argv[i],"infer")||!strcmp(argv[i],"agent")||!strcmp(argv[i],"self-test")||!strcmp(argv[i],"bench"))mode=argv[i];
   else if(!strcmp(argv[i],"--data")&&i+1<argc)data=argv[++i];
   else if(!strcmp(argv[i],"--checkpoint")&&i+1<argc)ckpt=argv[++i];
   else if(!strcmp(argv[i],"--validation")&&i+1<argc)validation=argv[++i];
@@ -277,7 +295,7 @@ int main(int argc,char**argv){
   else if(!strcmp(argv[i],"--top-k")&&i+1<argc){top_k=atoi(argv[++i]);if(top_k<1||top_k>V)return 2;}
   else if(!strcmp(argv[i],"--tokens")&&i+1<argc){tokens=(unsigned)strtoul(argv[++i],NULL,10);if(!tokens||tokens>2048)return 2;}
   else if(!strcmp(argv[i],"--max-turns")&&i+1<argc){max_turns=(unsigned)strtoul(argv[++i],NULL,10);if(!max_turns||max_turns>16)return 2;}
-  else if(!strcmp(argv[i],"--help")){puts("a53reason {train|resume|infer|agent} [--data FILE] [--checkpoint FILE] [--steps N] [--duration 30m] [--prompt TEXT] [--tokens N] [--max-turns N] [--workspace DIR] [--memory FILE] [--replay FILE]");return 0;}
+  else if(!strcmp(argv[i],"--help")){puts("a53reason {train|resume|infer|agent|self-test|bench} [--data FILE] [--checkpoint FILE] [--steps N] [--duration 30m] [--prompt TEXT] [--tokens N] [--max-turns N] [--workspace DIR] [--memory FILE] [--replay FILE]");return 0;}
   else return 2;
  }
  layout();init();
