@@ -59,6 +59,10 @@ static int safe_path(const char *p){
     return 1;
 }
 static int execute_tool(const char *json,const char *workspace,char *out,size_t cap){
+    const char *p=json;while(isspace((unsigned char)*p))p++;
+    if(*p!='{'){snprintf(out,cap,"tool error: expected a JSON object");return -1;}
+    const char *last=p+strlen(p);while(last>p&&isspace((unsigned char)last[-1]))last--;
+    if(last==p||last[-1]!='}'){snprintf(out,cap,"tool error: malformed JSON object");return -1;}
     char name[64],arg[1024];
     if(json_string(json,"name",name,sizeof name)){snprintf(out,cap,"tool error: missing name");return -1;}
     if(!strcmp(name,"calculator")){
