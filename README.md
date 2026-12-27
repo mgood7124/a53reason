@@ -94,7 +94,7 @@ The independent looped and diffusion experiments remain available:
     sh scripts/diffusion.sh
     sh scripts/experimental.sh
 
-They are research comparisons; the primary agent uses the new A53X4 Transformer/action-head checkpoint. The denoising experiment uses A53D6. Earlier A53X3/A53D5 and A53RNN checkpoints are not compatible with the new action-head architecture. Preserve old checkpoints separately if you need them.
+They are research comparisons; the primary agent uses the new A53X4 Transformer/action-head checkpoint. The separate denoising experiment still uses A53D5. Earlier A53X3/A53D5 and A53RNN checkpoints are not compatible with the new action-head architecture. Preserve old checkpoints separately if you need them.
 
 ## Documentation
 
