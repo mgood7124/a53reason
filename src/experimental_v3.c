@@ -91,7 +91,27 @@ static double evaluate(const unsigned char*d,size_t n){double total=0;for(int i=
 #endif
  nt=0;int loss=forward(x,A53_DIFFUSION?mask:NULL,A53_DIFFUSION,target,NULL);total+=tape[loss].v;}return total/64.0;}
 static int sample(const float*p,const unsigned char*history,int hn){float q[V],chosen[V];int ids[V],k=top_k;if(k<1)k=1;if(k>V)k=V;float temp=temperature<.05f?.05f:temperature;for(int i=0;i<V;i++){float z=fmaxf(p[i],1e-12f);if(history)for(int j=hn-1;j>=0&&j>=hn-32;j--)if(history[j]==(unsigned char)i){z/=1.15f;break;}q[i]=powf(z,1.0f/temp);}float total=0;for(int a=0;a<k;a++){int best=-1;for(int i=0;i<V;i++)if(q[i]>0&&(best<0||q[i]>q[best]))best=i;if(best<0)break;ids[a]=best;chosen[a]=q[best];total+=chosen[a];q[best]=0;}if(total<=0)return ids[0];float r=uni()*total;for(int a=0;a<k;a++){int id=ids[a];r-=chosen[a];if(r<=0)return id;}return ids[0];}
-static void infer(const char*prompt,int diffusion){unsigned char x[CTX]={0},mask[CTX]={0};size_t n=strlen(prompt);if(n>CTX)n=CTX;if(diffusion){memcpy(x,prompt,n);for(int i=(int)n;i<CTX;i++)mask[i]=1;for(int t=(int)n;t<CTX;t++){nt=0;float p[V];(void)forward(x,mask,1,0,p);int pick=sample(p,x,t);x[t]=(unsigned char)pick;mask[t]=0;putchar(isprint((unsigned char)pick)||pick==' '||pick=='\n'?pick:'.');}}else{memcpy(x+CTX-n,prompt+strlen(prompt)-n,n);for(int step=0;step<120;step++){nt=0;float p[V];(void)forward(x,NULL,0,0,p);int pick=sample(p,x+CTX-32,32);putchar(isprint((unsigned char)pick)||pick==' '||pick=='\n'?pick:'.');memmove(x,x+1,CTX-1);x[CTX-1]=(unsigned char)pick;}}putchar('\n');}
+static void infer(const char*prompt,int diffusion){
+ unsigned char x[CTX]={0},mask[CTX]={0};size_t n=strlen(prompt);if(n>CTX)n=CTX;
+ if(diffusion){
+  memcpy(x,prompt,n);for(int i=(int)n;i<CTX;i++)mask[i]=1;
+  for(int step=0;step<120;step++){
+   int at=-1;for(int i=0;i<CTX;i++)if(mask[i]){at=i;break;}
+   if(at<0){memmove(x,x+1,CTX-1);memmove(mask,mask+1,CTX-1);x[CTX-1]=0;mask[CTX-1]=1;at=CTX-1;}
+   nt=0;float p[V];(void)forward(x,mask,1,0,p);int pick=sample(p,x+CTX-32,32);
+   x[at]=(unsigned char)pick;mask[at]=0;
+   putchar(isprint((unsigned char)pick)||pick==' '||pick=='\n'?pick:'.');
+  }
+ }else{
+  memcpy(x+CTX-n,prompt+strlen(prompt)-n,n);
+  for(int step=0;step<120;step++){
+   nt=0;float p[V];(void)forward(x,NULL,0,0,p);int pick=sample(p,x+CTX-32,32);
+   putchar(isprint((unsigned char)pick)||pick==' '||pick=='\n'?pick:'.');
+   memmove(x,x+1,CTX-1);x[CTX-1]=(unsigned char)pick;
+  }
+ }
+ putchar('\n');
+}
 int main(int argc,char**argv){const char*data="corpus-replacement.txt",*ckpt=A53_DIFFUSION?"diffusion-v3.a53x":"looped-v3.a53x",*prompt="The model";uint64_t steps=20000,updates=0;double duration=0;int infer_mode=0;
  for(int i=1;i<argc;i++){if(!strcmp(argv[i],"infer"))infer_mode=1;else if(!strcmp(argv[i],"train")||!strcmp(argv[i],"resume"))infer_mode=0;else if(!strcmp(argv[i],"--data")&&i+1<argc)data=argv[++i];else if(!strcmp(argv[i],"--checkpoint")&&i+1<argc)ckpt=argv[++i];else if(!strcmp(argv[i],"--prompt")&&i+1<argc)prompt=argv[++i];else if(!strcmp(argv[i],"--steps")&&i+1<argc)steps=strtoull(argv[++i],0,10);else if(!strcmp(argv[i],"--duration")&&i+1<argc){duration=duration_value(argv[++i]);if(duration<0)return 2;}else if(!strcmp(argv[i],"--temperature")&&i+1<argc){temperature=strtof(argv[++i],0);if(temperature<=0)return 2;}else if(!strcmp(argv[i],"--top-k")&&i+1<argc){top_k=atoi(argv[++i]);if(top_k<1||top_k>V)return 2;}else if(!strcmp(argv[i],"--help")){puts("train|resume|infer [--data FILE] [--checkpoint FILE] [--steps N] [--duration 30m] [--temperature F] [--top-k N] [--prompt TEXT]");return 0;}else return 2;}
  layout();init();if(infer_mode){static char bestname[1200];int bz=snprintf(bestname,sizeof bestname,"%s.best",ckpt);if(bz>0&&(size_t)bz<sizeof bestname){FILE*bf=fopen(bestname,"rb");if(bf){fclose(bf);ckpt=bestname;}}}if(load(ckpt,&updates)){init();updates=0;if(infer_mode){fprintf(stderr,"no compatible A53X3 checkpoint: %s\n",ckpt);return 1;}FILE*f=fopen(ckpt,"rb");if(f){fclose(f);char b[1024];snprintf(b,sizeof b,"%s.v2.bak",ckpt);if(rename(ckpt,b)==0)fprintf(stderr,"preserved previous checkpoint as %s\n",b);}}
