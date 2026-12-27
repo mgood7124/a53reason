@@ -1,74 +1,69 @@
-# Training and checkpoints
+# A53Reason Transformer training
 
-Install the Termux dependencies:
+A53Reason's primary model is a CPU-only looped Transformer, not an RNN. It uses byte embeddings, learned positional embeddings, causal attention, residual connections, normalization, a feed-forward sublayer, and three shared-weight refinement passes. A small auxiliary action-classification head predicts five tool classes: calculator, clock, read_file, remember, and memory_search.
 
-```sh
-pkg update
-pkg install clang make ncurses git
-```
+## Build
 
-Train a byte-level tanh RNN:
+    make a53reason
 
-```sh
-./a53train --data corpus.txt --hidden 64 --seq 32 --optimizer adamw --duration 30m \
-  --checkpoint a53reason.ckpt --save-every 1000 --output model.a53r
-```
+The build has no BLAS, CUDA, PyTorch, llama.cpp, or external inference dependency. Clang and libm are sufficient. On Termux, install clang and make, then build.
 
-The trainer writes an atomic float32 recovery checkpoint periodically and on exit. The quantized A53R inference model is exported on exit; press `e` to export at any time. Press `s` to save a checkpoint immediately. Resume with the same hidden size:
+## Train
 
-```sh
-./a53train --data corpus.txt --hidden 32 --seq 16 \
-  --resume a53reason.ckpt --checkpoint a53reason.ckpt --output model.a53r
-```
+    sh scripts/agent-train.sh
 
-The checkpoint stores weights, update/token counters, learning rate, and EMA loss. AdamW is the default CPU optimizer; its moment state is restored on resume. It does not store the corpus cursor, so a resumed run starts again at the beginning of the corpus. The A53R export quantizes each matrix independently to signed int8 and keeps biases as float32.
+The trainer combines the general corpus, hand-written tool traces, deterministic synthetic arithmetic trajectories, and reward-labeled replay trajectories. It holds out a separately generated synthetic validation set. The action head receives an offline REINFORCE-style policy-gradient loss at tool-call boundaries, using a fixed 0.5 reward baseline; those positions are oversampled to address their rarity in byte streams.
 
-## Adaptive sequence length and telemetry
+Tune the run with UPDATES=50000 DURATION=1h CHECKPOINT=agent-v1.a53x sh scripts/agent-train.sh.
 
-`--auto-seq` selects an initial BPTT length from `/proc/meminfo` and can resize the training workspaces between 8, 16, and 32 steps based on recent measured throughput and available memory. `--memory-budget MiB` sets a minimum free-RAM reserve (default 256 MiB) that adaptive sizing must preserve; the trainer refuses values below 64 MiB. It is a conservative heuristic, not a guarantee of optimality. `--profile` prints accumulated forward/backward compute time on exit. The dashboard reports process RSS, system available memory, CPU pressure (when the kernel exposes `/proc/pressure/cpu`), and throughput. Missing `/proc` interfaces are displayed as unavailable.
+The looped Transformer trainer uses CPU AdamW with gradient clipping and a decaying learning rate. Checkpoints store model weights and optimizer moments. The .best checkpoint is selected by validation loss. The action head is part of the checkpoint and is versioned with the model format.
 
-The dashboard includes an overfit monitor. It marks a watch when validation rises between checks or the validation/train EMA gap widens, and raises an overfit-risk warning after at least two consecutive validation increases with a gap above 0.20 nats. These are heuristics, not a proof: compare several evaluations and inspect fixed inference prompts. The on-screen tips suggest lowering the learning rate, stopping at a good checkpoint, and adding clean, varied text when the warning persists. A falling training loss by itself is not evidence of overfitting.
+## Run
 
-The display is capped at 60 refreshes per second; training is not throttled to 60 updates per second. The throughput figure is training bytes/tokens processed per second, not generated inference tokens/sec.
+    sh scripts/agent.sh "What is 19 * 23? Use the calculator."
 
-Controls: `q` quit, space pause/resume, Up/Down arrows adjust the learning rate (15% per press), `i` pause and run a prompt against the current in-memory weights, `s` save checkpoint, `e` export inference model. Live inference accepts a prompt of up to 255 bytes and generates up to 256 bytes at temperature 0.8; it does not update weights or export/quantize them. Press any key after the completion to resume the previous training pause state.
+Direct invocation:
 
-This is a small byte-prediction training experiment, not a finished reasoning model. Use a substantial, clean corpus and evaluate generated output before treating the result as useful.
+    ./a53reason agent --checkpoint agent-v1.a53x --prompt "Read README.md and summarize it" --workspace . --memory agent-memory.txt --replay agent-trajectories.txt --max-turns 6
 
-## Stateful recurrent training
+Commands are train, resume, infer, agent, self-test, and bench. Use --tokens to bound generation and --max-turns to bound tool actions.
 
-Training now carries the hidden state from one contiguous BPTT chunk into the next, while detaching gradients at each chunk boundary. This is truncated BPTT with persistent forward context: the model can condition on more than the current 8/16/32-byte gradient window without retaining an unbounded computation graph. The state is reset only when the training stream wraps to the start of the corpus. Validation likewise keeps its hidden state across sampled contiguous windows rather than resetting it at every window.
+## Structured action head and decoding
 
-Fresh models use row-orthogonal recurrent weights with a 0.9 gain. This gives the recurrent pathway a controlled initial scale and reduces immediate signal decay compared with small independent random recurrent weights. Existing checkpoints retain their learned recurrent weights; the new initialization applies only when starting a new model. Checkpoints do not serialize the transient hidden-state carry, so resuming starts with a zero state and warms it from the corpus.
+The action head is a trainable five-class linear classifier over the final Transformer hidden state. Training labels are extracted from exact TOOL JSON demonstration boundaries. The agent evaluates the action head on the generated action context. When its confidence is at least 0.55, the runtime canonicalizes generated arguments into the selected tool's schema. Otherwise, it retains the generated tool name and still validates the request against the allowlist.
 
-## Choosing BPTT empirically
+The runtime accepts these schemas:
 
-Run the repeatable comparison from the repository root:
+- calculator: name and expression string
+- clock: name only
+- read_file: name and path string
+- remember: name and value string
+- memory_search: name and query string
 
-```sh
-pkg install util-linux
-chmod +x scripts/bench-bptt.sh
-UPDATES=1000 scripts/bench-bptt.sh corpus.txt
-```
+Malformed requests and missing required arguments fail closed. Tool output is appended as an observation; the model then reasons again and either chooses another action or emits FINAL:.
 
-The script compares hidden=32 with BPTT 8, 16, and 32, using separate checkpoint/export files under `bench-bptt/`. Compare training tokens/sec, final EMA loss, and forward/backward timings. Keep the setting that improves throughput without materially worsening loss or exhausting the configured RAM reserve. For a conservative adaptive run, use:
+## Planning, memory, and safety
 
-```sh
-./a53train --data corpus.txt --hidden 32 --auto-seq --memory-budget 256 \
-  --checkpoint a53reason.ckpt --save-every 500 --output model.a53r --profile
-```
+The system prompt asks the model to plan, take one action at a time, inspect observations, revise its plan, and stop with a grounded final response. The persistent memory file is local text; remember appends and memory_search retrieves matching lines. Tool outcomes are written to a local trajectory log with reward 1 for successful execution and 0 for errors.
 
-## Validation and overfitting checks
+The only tools are arithmetic, local clock, read-only workspace-root file access, and local memory. File reads reject absolute paths, nested paths, parent traversal, and symlinks. There is no arbitrary shell, network, process execution, or general file-write tool. The model and file contents are untrusted; the runtime enforces the tool allowlist independently.
 
-For sufficiently large corpora, the trainer automatically reserves the final 10% of the input file as a held-out validation segment; only the first 90% is used for gradient updates. The dashboard shows validation cross-entropy and perplexity separately from training loss. Validation is evaluated at startup and every 500 updates. It uses the current weights without modifying them. Very short corpora (less than roughly twice the BPTT window) are trained in full and show validation as unavailable.
+## Reward-weighted replay
 
-Watch the trend rather than a single value: if training loss keeps falling while validation loss rises for several evaluations, the model is beginning to overfit. Compare the same fixed inference prompts at checkpoints as a qualitative complement; stochastic completions can vary between runs.
+Successful and failed trajectories are included with reward labels. The action head receives a one-step REINFORCE-style update using a fixed 0.5 baseline; successful trajectories are replayed twice more. This is offline policy-gradient learning for tool selection, not PPO or full online reinforcement learning of the language policy. The model never updates its own parameters during inference. Review the replay log before training because prompts and observations may contain private workspace content.
 
+## Evaluation
 
-## Wall-clock duration and AdamW sentence-learning plan
+Run deterministic runtime tests:
 
-AdamW is the default optimizer. A fresh trainer run defaults to hidden size 64 and BPTT 32 (both remain configurable); the Termux helper also defaults to hidden size 64 and selects AdamW. Set a hard wall-clock limit with `--duration`: examples are `--duration 1800`, `--duration 30m`, or `--duration 1h`. Supported suffixes are seconds (`s`), minutes (`m`), and hours (`h`); the maximum is seven days. The timer includes paused time. Duration and update limits can be combined; whichever is reached first stops training, saves the final checkpoint, and exports the model. For the helper, use `DURATION=30m sh scripts/a53.sh train` or `DURATION=2h sh scripts/a53.sh resume`.
+    sh scripts/test-agent.sh
 
-The root `.goal` file now defines eight progressively harder held-out-loss objectives, with expected language behaviours ranging from stable word boundaries to short multi-sentence prose. Validation loss is the automated gate; sentence quality must still be checked manually with the same fixed prompts because byte-level cross-entropy cannot certify grammaticality or meaning. Update milestones only create safety checkpoints. Do not interpret a milestone as proof that the associated language capability has been achieved.
+Run held-out tool tasks against a trained checkpoint:
 
-The supplied starter corpus is only about 20 KiB and is explicitly a pipeline/demo corpus. A bigger hidden state or longer training duration cannot compensate for insufficient, repetitive data. For a meaningful sentence-capability experiment, train on a substantially larger, varied, legally usable prose corpus (ideally several megabytes or more), keep a genuinely separate held-out set, and avoid putting validation text in the training file. This small tanh RNN has a maximum BPTT window of 32, so long-range coherence remains an architectural limitation even after these training changes.
+    sh scripts/eval-agent.sh
+
+The benchmark reports successful tool executions divided by attempted tasks. Also inspect the replay log and measure tool-selection accuracy, valid action rate, argument correctness, execution success, and final-answer correctness. Language-model validation loss alone is not an agent benchmark.
+
+## Limitations
+
+The current Transformer is deliberately tiny (byte vocabulary, width 16, context 128, three shared passes). It is a research prototype for constrained CPU devices, not a competitive general-purpose language model. The action head is trained only on examples present in the corpus; add diverse, accurate tool traces and keep a held-out task set. Reward replay applies offline policy-gradient updates to the action head; it is not full online reinforcement learning of the complete language policy. The model must not be granted tools beyond the runtime's explicit allowlist.

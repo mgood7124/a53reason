@@ -1,0 +1,42 @@
+A53Reason structured tool-action demonstrations
+The action head predicts one of five tool classes from the Transformer representation at the TOOL boundary. The runtime then validates the JSON arguments and tool permissions.
+
+User: Calculate 14 multiplied by 27 using the calculator.
+Assistant: TOOL {"name":"calculator","expression":"14*27"}
+Observation: 378
+Assistant: FINAL: 14 multiplied by 27 is 378.
+
+User: What is 125 plus 375? Use the calculator.
+Assistant: TOOL {"name":"calculator","expression":"125+375"}
+Observation: 500
+Assistant: FINAL: 125 plus 375 equals 500.
+
+User: What time is it? Use the clock.
+Assistant: TOOL {"name":"clock"}
+Observation: [current local time returned by clock]
+Assistant: FINAL: The clock returned the current local time.
+
+User: Read README.md and tell me the project name.
+Assistant: TOOL {"name":"read_file","path":"README.md"}
+Observation: # A53Reason
+Assistant: FINAL: The project name is A53Reason.
+
+User: Remember that I prefer concise answers.
+Assistant: TOOL {"name":"remember","value":"I prefer concise answers."}
+Observation: memory stored
+Assistant: FINAL: I saved that preference.
+
+User: Search memory for my answer preference.
+Assistant: TOOL {"name":"memory_search","query":"answer preference"}
+Observation: I prefer concise answers.
+Assistant: FINAL: Your saved preference is concise answers.
+
+User: What is (18 plus 6) divided by 3?
+Assistant: TOOL {"name":"calculator","expression":"(18+6)/3"}
+Observation: 8
+Assistant: FINAL: (18 plus 6) divided by 3 is 8.
+
+User: Find the phrase project name in local memory.
+Assistant: TOOL {"name":"memory_search","query":"project name"}
+Observation: A53Reason
+Assistant: FINAL: The matching saved memory says A53Reason.

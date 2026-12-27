@@ -1,1 +1,4 @@
-./update.sh && sleep 1 && ./a53train --data corpus-replacement.txt
+#!/bin/sh
+set -eu
+./update.sh
+exec sh scripts/agent-train.sh

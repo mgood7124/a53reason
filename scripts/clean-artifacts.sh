@@ -25,7 +25,7 @@ done
 # Only scan the repository root. Source, corpora, .goal, and configuration
 # files are deliberately excluded.
 set --
-for pattern in '*.log' '*.ckpt' '*.a53r'; do
+for pattern in '*.log' '*.ckpt' '*.a53r' '*.a53x'; do
     for file in "$ROOT"/$pattern; do
         [ -f "$file" ] || continue
         set -- "$@" "$file"

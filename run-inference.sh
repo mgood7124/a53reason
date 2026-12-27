@@ -1,16 +1,7 @@
-#!/data/data/com.termux/files/usr/bin/sh
-set -eux
-
-if [ "$#" -eq 0 ]; then
-    echo "Usage: $0 \"prompt text\""
-    echo "Environment: TOKENS=100 TEMPERATURE=0.8 RAW=0 HEX=0"
-    exit 2
-fi
-
-exec_args() {
-    exec ./a53reason "$@"
-}
-set -- --model model.a53r --prompt "$*" --tokens "${TOKENS:-100}" --temperature "${TEMPERATURE:-0.8}"
-if [ "${RAW:-0}" = 1 ]; then set -- "$@" --raw; fi
-if [ "${HEX:-0}" = 1 ]; then set -- "$@" --hex; fi
-exec_args "$@"
+#!/bin/sh
+set -eu
+[ "$#" -gt 0 ] || { echo "Usage: $0 \"prompt text\"" >&2; exit 2; }
+make a53reason
+CHECKPOINT=${CHECKPOINT:-agent-v1.a53x}
+[ -f "$CHECKPOINT" ] || { echo "Missing $CHECKPOINT; train with sh scripts/agent-train.sh" >&2; exit 2; }
+exec ./a53reason infer --checkpoint "$CHECKPOINT" --prompt "$*" --tokens "${TOKENS:-256}" --temperature "${TEMPERATURE:-0.8}"
