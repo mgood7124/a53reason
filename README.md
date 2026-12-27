@@ -48,7 +48,7 @@ sh scripts/a53.sh infer "hello there"
 sh scripts/a53.sh bench
 ```
 
-The unified helper accepts environment overrides such as `UPDATES=5000`, `HIDDEN=32`, `SEQ=8`, `TOKENS=200`, and `TEMPERATURE=0.8`. For example:
+The unified helper accepts environment overrides such as `UPDATES=5000`, `HIDDEN=64`, `SEQ=32`, `DURATION=30m`, `TOKENS=200`, and `TEMPERATURE=0.8`. For example:
 
 ```sh
 UPDATES=5000 SEQ=8 sh scripts/a53.sh train
