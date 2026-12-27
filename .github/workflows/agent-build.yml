@@ -1,0 +1,39 @@
+name: Agent CPU build
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/agent.c'
+      - 'src/main.c'
+      - 'include/a53r.h'
+      - 'Makefile'
+      - 'scripts/agent*.sh'
+      - 'scripts/test-agent.sh'
+      - 'data/agent/**'
+      - '.github/workflows/agent-build.yml'
+  pull_request:
+    paths:
+      - 'src/agent.c'
+      - 'src/main.c'
+      - 'include/a53r.h'
+      - 'Makefile'
+      - 'scripts/agent*.sh'
+      - 'scripts/test-agent.sh'
+      - 'data/agent/**'
+      - '.github/workflows/agent-build.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler
+        run: sudo apt-get update && sudo apt-get install -y clang make
+      - name: Build agent runtime
+        run: make a53reason
+      - name: Check shell syntax
+        run: |
+          sh -n scripts/agent.sh
+          sh -n scripts/agent-train.sh
+          sh -n scripts/test-agent.sh
+      - name: Agent CLI smoke tests
+        run: sh scripts/test-agent.sh
