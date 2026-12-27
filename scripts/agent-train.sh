@@ -16,8 +16,9 @@ mkdir -p "$TMP"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 sh scripts/generate-agent-data.sh "$TMP/synthetic-train.txt" "$TMP/synthetic-validation.txt"
 cat "$BASE_DATA" "$TOOLS_DATA" "$TMP/synthetic-train.txt" > "$TMP/train.txt"
-# Reward-weighted replay: retain only successful tool trajectories and replay them twice.
+# Include all rewarded trajectories for policy-gradient feedback, then replay successes twice more.
 if [ -f "$REPLAY" ]; then
+  awk '/^\[trajectory reward=/{keep=1;next} keep{print}' "$REPLAY" >> "$TMP/train.txt"
   awk '/^\[trajectory reward=1\]/{keep=1;next} /^\[trajectory reward=0\]/{keep=0} keep{print}' "$REPLAY" >> "$TMP/train.txt"
   awk '/^\[trajectory reward=1\]/{keep=1;next} /^\[trajectory reward=0\]/{keep=0} keep{print}' "$REPLAY" >> "$TMP/train.txt"
 fi
