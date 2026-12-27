@@ -5,3 +5,8 @@ a53train
 
 *.ckpt
 
+
+# Looped Transformer checkpoints and local agent state
+*.a53x
+agent-memory.txt
+agent-trajectories.txt
