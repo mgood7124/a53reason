@@ -5,6 +5,10 @@ on:
     paths:
       - 'src/experimental_v3.c'
       - 'Makefile'
+      - 'scripts/experimental.sh'
+      - 'scripts/looped.sh'
+      - 'scripts/diffusion.sh'
+      - 'scripts/prepare-corpus.sh'
       - '.github/workflows/experimental-build.yml'
   pull_request:
     paths:
@@ -20,6 +24,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang make
       - name: Build CPU experimental models
         run: make a53loop a53diff
+      - name: Check shell syntax
+        run: sh -n scripts/experimental.sh scripts/looped.sh scripts/diffusion.sh scripts/prepare-corpus.sh
       - name: Check command-line interfaces
         run: |
           ./a53loop --help
