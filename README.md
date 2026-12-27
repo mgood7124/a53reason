@@ -74,11 +74,24 @@ Run either model directly with `sh scripts/looped.sh` or `sh scripts/diffusion.s
 sh scripts/experimental.sh
 ```
 
-The script builds both models, resumes/trains them in sequence, and generates samples. Modes are `train`, `looped`, `diffusion`, `infer`, and `status`. Set `UPDATES`, `DURATION`, `DATA`, `PROMPT`, `TEMPERATURE`, and `TOP_K` to control the run. Example:
+The script builds both models, resumes/trains them in sequence, and generates samples. Modes are `train`, `looped`, `diffusion`, `infer`, `status`, and `corpus`. Set `UPDATES`, `DURATION`, `DATA`, `VALIDATION`, `PROMPT`, `TEMPERATURE`, and `TOP_K` to control the run. Example:
 
 ```sh
 UPDATES=5000 DURATION=15m PROMPT="A short explanation:" TEMPERATURE=0.8 TOP_K=24 sh scripts/experimental.sh
 ```
+
+
+### Larger public-domain corpus and independent validation
+
+The starter corpus is intentionally tiny. To prepare a much larger corpus, download three public-domain books for training and reserve a fourth, unseen book for validation:
+
+```sh
+sh scripts/experimental.sh corpus
+DATA=data/public-domain/train.txt VALIDATION=data/public-domain/validation.txt UPDATES=20000 sh scripts/experimental.sh train
+PROMPT="The detective examined the evidence" DATA=data/public-domain/train.txt VALIDATION=data/public-domain/validation.txt sh scripts/experimental.sh infer
+```
+
+The corpus builder uses Project Gutenberg plain-text editions of *Alice's Adventures in Wonderland*, *Pride and Prejudice*, and *Frankenstein* for training, with *The Adventures of Sherlock Holmes* held out for validation. It strips Gutenberg boilerplate and supports `--refresh` to redownload. The model accepts `--validation FILE`; when omitted, it retains its original final-10%-of-file validation split. Independent validation is more informative than a random byte split, although a single held-out book is not a comprehensive language benchmark. Keep the same corpus split when resuming so best-checkpoint comparisons remain meaningful.
 
 ## Experimental CPU architecture v3
 
