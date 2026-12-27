@@ -213,7 +213,7 @@ static int validate_tool_json(const char*json,char*name,size_t cap){
   else if(!strcmp(key,"value")){if(have_value)return -1;have_value=1;}
   else if(!strcmp(key,"query")){if(have_query)return -1;have_query=1;}
   else return -1;
-  fields++;json_ws(&p);if(*p==','){p++;json_ws(&p);continue;}if(*p!='}')return -1;
+  fields++;json_ws(&p);if(*p==','){p++;json_ws(&p);if(*p=='}')return -1;continue;}if(*p!='}')return -1;
  }
  if(*p++!='}')return -1;json_ws(&p);if(*p||!have_name)return -1;
  if(!strcmp(name,"calculator"))return fields==2&&have_expr&&!have_path&&!have_value&&!have_query?0:-1;
@@ -326,6 +326,7 @@ static int self_test(void){
  if(safe_leaf("../README.md")||safe_leaf("nested/file")||safe_leaf("/etc/passwd")){fprintf(stderr,"FAIL path traversal guard\n");failures++;}
  const unsigned char failed_trace[]="[tool_reward=0]\\nAssistant: TOOL {}";if(tool_reward(failed_trace,sizeof failed_trace-1)!=0.0f){fprintf(stderr,"FAIL negative reward extraction\n");failures++;}
  if(execute_tool("{\"name\":\"calculator\",\"expression\":\"8*(7+5)\"}",".","/tmp/a53reason-selftest-memory",out,sizeof out)||strcmp(out,"96")){fprintf(stderr,"FAIL tool dispatch: %s\n",out);failures++;}
+ if(!execute_tool("{\"name\":\"calculator\",\"expression\":\"2+2\",\"shell\":\"true\"}",".","/tmp/a53reason-selftest-memory",out,sizeof out)||!execute_tool("{\"name\":\"clock\",}",".","/tmp/a53reason-selftest-memory",out,sizeof out)){fprintf(stderr,"FAIL strict JSON schema validation\n");failures++;}
  if(execute_tool("{\"name\":\"read_file\",\"path\":\"README.md\"}",".","/tmp/a53reason-selftest-memory",out,sizeof out)||!strstr(out,"A53Reason")){fprintf(stderr,"FAIL read_file tool: %s\n",out);failures++;}
  char memory[128];snprintf(memory,sizeof memory,"/tmp/a53reason-memory-%ld",(long)getpid());unlink(memory);
  if(execute_tool("{\"name\":\"remember\",\"value\":\"self-test memory marker\"}",".",memory,out,sizeof out)||execute_tool("{\"name\":\"memory_search\",\"query\":\"self-test memory marker\"}",".",memory,out,sizeof out)||!strstr(out,"self-test memory marker")){fprintf(stderr,"FAIL persistent memory\n");failures++;}
