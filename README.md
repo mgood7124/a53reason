@@ -63,10 +63,12 @@ A diagnostic pass checks files and prerequisites, not whether the model has lear
 
 ## Experimental CPU sequence-model prototypes
 
-Two separate experimental executables are available and do not share or overwrite RNN checkpoints:
+Two separate experimental CPU executables are available and do not share or overwrite RNN checkpoints:
 
-- `a53loop`: a small byte-window encoder that performs three shared-weight iterative dot-product-attention passes, followed by a trainable byte prediction head.
-- `a53diff`: a masked-byte denoising baseline trained to reconstruct a randomly masked byte from its surrounding 48-byte window.
+- `a53loop`: a byte-level, three-iteration shared-weight attention encoder. Its byte embeddings and output head are trainable; gradients are propagated through the three attention iterations.
+- `a53diff`: a masked-byte denoising model. Training randomly masks context positions and learns to reconstruct a selected masked byte; inference progressively fills masked positions from left to right.
+
+Both use CPU AdamW, deterministic held-out validation on the final 10% of the corpus, and checkpoints containing model weights plus AdamW moments and step count. Checkpoints use the `A53X2` format. Earlier `A53X1` experimental checkpoints are incompatible; when starting a new training run, the launcher preserves an old checkpoint as `.v1.bak` before creating the new format. RNN checkpoints are unaffected.
 
 Build both with `make`. No-argument launchers start a default 20,000-update run using `corpus-replacement.txt`:
 
@@ -75,9 +77,7 @@ sh scripts/looped.sh
 sh scripts/diffusion.sh
 ```
 
-Both support `train`, `resume`, `infer`, and `bench`; for example, `DURATION=30m sh scripts/looped.sh`, `UPDATES=50000 sh scripts/diffusion.sh resume`, or `PROMPT="A short explanation:" sh scripts/looped.sh infer`. Checkpoints are `looped.a53x` and `diffusion.a53x`; set `DATA`, `CHECKPOINT`, `UPDATES`, or `DURATION` to override defaults. These prototypes are CPU-only and intentionally small.
-
-**Important research limitation:** these are lightweight baselines, not a full Transformer or a production text-diffusion model. The attention prototype uses frozen random byte embeddings and a trainable output head; the denoiser is a single masked-byte reconstruction pass, not iterative diffusion sampling. They are useful for testing the training/data/runtime path and comparing CPU costs, but should not be expected to produce coherent sentences. They do not load RNN checkpoints. A full trainable Q/K/V + feed-forward looped Transformer and iterative diffusion sampler remain future work.
+Both support `train`, `resume`, `infer`, and `bench`; for example, `DURATION=30m sh scripts/looped.sh`, `UPDATES=50000 sh scripts/diffusion.sh resume`, or `PROMPT="A short explanation:" sh scripts/looped.sh infer`. Checkpoints are `looped.a53x` and `diffusion.a53x`; set `DATA`, `CHECKPOINT`, `UPDATES`, or `DURATION` to override defaults. Training reserves the final 10% of the corpus for validation, so provide at least 500 bytes. These are compact byte-level experiments, not production-scale language models or full-size Transformer/diffusion architectures. Validation loss measures performance on the held-out corpus tail; it does not guarantee general sentence quality.
 
 ## Model format
 
