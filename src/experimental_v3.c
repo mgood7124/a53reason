@@ -43,7 +43,7 @@ static int tanh_n(int a){float v=tanhf(tape[a].v);return node(v,a,-1,1-v*v,0,-1)
 static int exp_n(int a){float v=expf(fmaxf(-30.0f,fminf(30.0f,tape[a].v)));return node(v,a,-1,v,0,-1);}
 static int rsqrt_n(int a){float v=1.0f/sqrtf(fmaxf(1e-6f,tape[a].v));return node(v,a,-1,-.5f*v*v*v,0,-1);}
 static void backward(int loss){for(int i=0;i<nt;i++)tape[i].g=0;tape[loss].g=1;for(int i=nt-1;i>=0;i--){Node*n=&tape[i];if(n->pid>=0)G[n->pid]+=n->g;if(n->a>=0)tape[n->a].g+=n->g*n->da;if(n->b>=0)tape[n->b].g+=n->g*n->db;}}
-static void init(void){layout();for(int i=0;i<NP;i++)P[i]=0;for(int i=0;i<V*D;i++)P[offE+i]=(uni()-.5f)*.08f;for(int i=0;i<CTX*D;i++)P[offPos+i]=(uni()-.5f)*.015f;for(int i=offQ;i<offOut;i++)P[i]=(uni()-.5f)*.06f;for(int i=0;i<V*D;i++)P[offOut+i]=(uni()-.5f)*.06f;}
+static void init(void){layout();for(int i=0;i<NP;i++){P[i]=0;G[i]=0;M[i]=0;S[i]=0;}opt_step=0;for(int i=0;i<V*D;i++)P[offE+i]=(uni()-.5f)*.08f;for(int i=0;i<CTX*D;i++)P[offPos+i]=(uni()-.5f)*.015f;for(int i=offQ;i<offOut;i++)P[i]=(uni()-.5f)*.06f;for(int i=0;i<V*D;i++)P[offOut+i]=(uni()-.5f)*.06f;}
 static int lin(int *x,int rows,int cols,int base,int row){(void)rows;int z=con(0);for(int j=0;j<cols;j++)z=add(z,mul(par(base+row*cols+j),x[j]));return z;}
 static void norm(int*x,int*y){int mean=con(0);for(int j=0;j<D;j++)mean=add(mean,x[j]);mean=scale(mean,1.0f/D);int var=con(0);for(int j=0;j<D;j++){int d=add(x[j],scale(mean,-1));var=add(var,mul(d,d));}var=scale(var,1.0f/D);int inv=rsqrt_n(add(var,con(1e-5f)));for(int j=0;j<D;j++){int d=add(x[j],scale(mean,-1));y[j]=mul(d,inv);}}
 static void block(int*h,const int*k,const int*v,int n,int *out){
