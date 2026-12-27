@@ -12,8 +12,8 @@ MAX_TURNS=${MAX_TURNS:-6}
 WORKSPACE=${WORKSPACE:-.}
 MEMORY=${MEMORY:-agent-memory.txt}
 REPLAY=${REPLAY:-agent-trajectories.txt}
+TEMPERATURE=${TEMPERATURE:-0.15}
 set -- ./a53reason agent --checkpoint "$CHECKPOINT" --prompt "$PROMPT" \
   --tokens "$TOKENS" --max-turns "$MAX_TURNS" --workspace "$WORKSPACE" \
-  --memory "$MEMORY" --replay "$REPLAY"
-[ "${VERBOSE:-0}" = 1 ] && set -- "$@" --temperature 0.1
+  --memory "$MEMORY" --replay "$REPLAY" --temperature "$TEMPERATURE"
 exec "$@"
