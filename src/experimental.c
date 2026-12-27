@@ -80,7 +80,7 @@ static double train_looped(const unsigned char*x,int target,float lr){
  adam(B,gb,mB,vB,V,lr);
  return loss;
 }
-static double train_diffusion(const unsigned char*x,int target,float lr){
+static double train_diffusion(const unsigned char*x,float lr){
  unsigned char mask[CTX];for(int i=0;i<CTX;i++)mask[i]=(unsigned char)(uni()<.45f);
  int at=(int)(rnd()%CTX);mask[at]=1;target=x[at];
  float h[D],z[V],p[V],g[V],ge[V][D]={{0}},gw[V][D],gb[V],dh[D]={0};
@@ -105,9 +105,9 @@ static int infer_diffusion(const char*prompt,unsigned count){
   float h[D],z[V],p[V];mean_encode(ctx,mask,h);output(h,z,p);
   float r=uni(),sum=0;int pick=0;for(;pick<V-1;pick++){sum+=p[pick];if(r<=sum)break;}
   ctx[at]=(unsigned char)pick;mask[at]=0;
-  putchar(isprint((unsigned char)pick)||pick=='\\n'||pick=='\\t'?pick:'.');produced++;
+  putchar(isprint((unsigned char)pick)||pick=='\n'||pick=='\t'?pick:'.');produced++;
  }
- putchar('\\n');return 0;
+ putchar('\n');return 0;
 }
 int main(int argc,char**argv){
  const char*data="corpus-replacement.txt",*ckpt=A53_DIFFUSION?"diffusion.a53x":"looped.a53x",*prompt="The model";
@@ -126,7 +126,7 @@ int main(int argc,char**argv){
  while(done<steps&&(duration==0.0||now()-start<duration)){
   size_t pos=(size_t)(rnd()%(uint32_t)(n-CTX-1))+CTX;
   unsigned char x[CTX];memcpy(x,d+pos-CTX,CTX);
-  loss+=A53_DIFFUSION?train_diffusion(x,d[pos],lr):train_looped(x,d[pos],lr);done++;
+  loss+=A53_DIFFUSION?train_diffusion(x,lr):train_looped(x,d[pos],lr);done++;
   if(done%report==0){printf("updates=%llu loss=%.4f elapsed=%.1fs lr=%.5g\n",(unsigned long long)(updates+done),loss/(double)report,now()-start,lr);fflush(stdout);loss=0;if(save(ckpt,updates+done)){perror("checkpoint");break;}}
  }
  if(save(ckpt,updates+done))perror("final checkpoint");
