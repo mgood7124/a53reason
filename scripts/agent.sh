@@ -16,4 +16,5 @@ TEMPERATURE=${TEMPERATURE:-0.15}
 set -- ./a53reason agent --checkpoint "$CHECKPOINT" --prompt "$PROMPT" \
   --tokens "$TOKENS" --max-turns "$MAX_TURNS" --workspace "$WORKSPACE" \
   --memory "$MEMORY" --replay "$REPLAY" --temperature "$TEMPERATURE"
+[ "${VERBOSE:-0}" = 1 ] && set -- "$@" --verbose
 exec "$@"
