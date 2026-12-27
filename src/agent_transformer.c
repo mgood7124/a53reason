@@ -134,6 +134,17 @@ static double evaluate(const unsigned char*d,size_t n){double total=0;int count=
  nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,-1);total+=tape[loss].v;count++;
 #endif
  }return total/(double)count;}
+static double evaluate_action_accuracy(const unsigned char*d,size_t n){
+ unsigned total=0,correct=0;
+ for(size_t pos=CTX;pos+8<n;pos++){
+  int label=tool_label(d+pos,n-pos);if(label<0)continue;
+  unsigned char x[CTX];memcpy(x,d+pos-CTX,CTX);float prob[ACTIONS];nt=0;
+  (void)forward(x,NULL,0,d[pos],CTX-1,NULL,prob,-1);
+  int best=0;for(int a=1;a<ACTIONS;a++)if(prob[a]>prob[best])best=a;
+  if(best==label)correct++;total++;
+ }
+ return total?(double)correct/(double)total:0.0;
+}
 static int sample(const float*p,const unsigned char*history,int hn){float q[V],chosen[V];int ids[V],k=top_k;if(k<1)k=1;if(k>V)k=V;float temp=temperature<.05f?.05f:temperature;for(int i=0;i<V;i++){float z=fmaxf(p[i],1e-12f);if(history)for(int j=hn-1;j>=0&&j>=hn-32;j--)if(history[j]==(unsigned char)i){z/=1.15f;break;}q[i]=powf(z,1.0f/temp);}float total=0;for(int a=0;a<k;a++){int best=-1;for(int i=0;i<V;i++)if(q[i]>0&&(best<0||q[i]>q[best]))best=i;if(best<0)break;ids[a]=best;chosen[a]=q[best];total+=chosen[a];q[best]=0;}if(total<=0)return ids[0];float r=uni()*total;for(int a=0;a<k;a++){int id=ids[a];r-=chosen[a];if(r<=0)return id;}return ids[0];}
 static int generate_text(const char *prompt,int diffusion,unsigned limit,char *out,size_t cap){
  unsigned char x[CTX]={0},mask[CTX]={0};size_t n=strlen(prompt);if(n>CTX)n=CTX;
