@@ -14,7 +14,7 @@ sh scripts/agent.sh "What is 19 * 23?"
 Or invoke the runtime directly:
 
 ```sh
-./a53reason --model model.a53r --agent "Read README.md and summarize it" --tokens 512 --max-turns 4 --workspace .
+./a53reason --model agent.a53r --agent "Read README.md and summarize it" --tokens 512 --max-turns 4 --workspace .
 ```
 
 The runner generates a response, executes at most the configured number of tool calls, appends each observation to the model context, and asks the model to continue. Use `--verbose` to see tool requests and observations. `--workspace DIR` sets the root for file reads.
