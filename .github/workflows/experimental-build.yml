@@ -9,6 +9,7 @@ on:
       - 'scripts/looped.sh'
       - 'scripts/diffusion.sh'
       - 'scripts/prepare-corpus.sh'
+      - 'scripts/test-experimental.sh'
       - '.github/workflows/experimental-build.yml'
   pull_request:
     paths:
@@ -34,4 +35,6 @@ jobs:
         run: |
           ./a53loop --help
           ./a53diff --help
+      - name: Offline integration tests
+        run: TEST_UPDATES=2000 sh scripts/test-experimental.sh
 
