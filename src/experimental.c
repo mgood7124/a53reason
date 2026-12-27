@@ -29,7 +29,7 @@ static void encode(const unsigned char*x,int n,float*h){float q[D]={0},a[CTX];in
 static void masked_encode(const unsigned char*x,int n,int masked,float*h){float z[D]={0};int count=0;for(int t=0;t<n;t++)if(t!=masked){for(int j=0;j<D;j++)z[j]+=E[x[t]][j];count++;}for(int j=0;j<D;j++)h[j]=count?tanhf(z[j]/(float)count):0;}
 static double train_one(const unsigned char*data,size_t len,float lr){float h[D],z[V],p[V],g[V];unsigned char ctx[CTX];int pos=(int)(rnd()%(uint32_t)(len-CTX-1))+CTX,target=data[pos];for(int i=0;i<CTX;i++)ctx[i]=data[pos-CTX+i];
 #if A53_DIFFUSION
- int masked=(int)(rnd()%CTX);ctx[masked]=0;masked_encode(ctx,CTX,masked,h);
+ int masked=(int)(rnd()%CTX);target=ctx[masked];ctx[masked]=0;masked_encode(ctx,CTX,masked,h);
 #else
  encode(ctx,CTX,h);
 #endif
