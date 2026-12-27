@@ -24,8 +24,8 @@ fetch() {
   fi
   clean="$OUT/clean-$id.txt"
   awk '
-    /^\\*\\*\\* START OF THE PROJECT GUTENBERG EBOOK/ { inside=1; next }
-    /^\\*\\*\\* END OF THE PROJECT GUTENBERG EBOOK/ { inside=0 }
+    /^\*\*\* START OF THE PROJECT GUTENBERG EBOOK/ { inside=1; next }
+    /^\*\*\* END OF THE PROJECT GUTENBERG EBOOK/ { inside=0 }
     inside { print }
   ' "$file" > "$clean"
   if [ ! -s "$clean" ]; then
