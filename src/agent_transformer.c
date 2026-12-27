@@ -134,6 +134,17 @@ static double evaluate(const unsigned char*d,size_t n){double total=0;int count=
  nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,-1,1.0f);total+=tape[loss].v;count++;
 #endif
  }return total/(double)count;}
+static int find_span(const unsigned char*p,size_t n,const char*s,size_t*offset){
+ size_t z=strlen(s);if(z>n)return 0;for(size_t i=0;i+z<=n;i++)if(!memcmp(p+i,s,z)){if(offset)*offset=i;return 1;}return 0;
+}
+static void training_context(const unsigned char*d,size_t pos,unsigned char*x){
+ size_t start=pos-CTX,off=0,mlen=0;const char*markers[]={"[tool_reward=0]","[tool_reward=1]"};
+ for(unsigned k=0;k<2;k++)if(find_span(d+start,CTX,markers[k],&off)){mlen=strlen(markers[k]);break;}
+ if(!mlen){memcpy(x,d+start,CTX);return;}
+ if(start<mlen){memcpy(x,d+start,CTX);return;}
+ size_t new_start=start-mlen,mark_start=start+off,before=mark_start-new_start,after=pos-(mark_start+mlen);
+ memcpy(x,d+new_start,before);memcpy(x+before,d+mark_start+mlen,after);
+}
 static float tool_reward(const unsigned char*d,size_t pos){
  size_t start=pos>CTX?pos-CTX:0;size_t n=pos-start;
  if(span_has(d+start,n,"[tool_reward=0]"))return 0.0f;
@@ -348,11 +359,13 @@ int main(int argc,char**argv){
 #if A53_DIFFUSION
   unsigned char mask[CTX]={0};
 #endif
-  memcpy(x,d+pos-CTX,CTX);double lv=0;
+  int action_target=tool_label(d+pos,tn-pos);
+  if(action_target>=0)training_context(d,pos,x);else memcpy(x,d+pos-CTX,CTX);
+  double lv=0;
 #if A53_DIFFUSION
   int span=1+(int)(done/1000);if(span>8)span=8;int begin=(int)(rnd()%(uint32_t)(CTX-span+1));for(int t=0;t<span;t++)mask[begin+t]=1;int targets=span<4?span:4;for(int q=0;q<targets;q++){int at=begin+(q*span)/targets;nt=0;int loss=forward(x,mask,1,x[at],at,NULL,NULL,-1,1.0f);lv+=tape[loss].v;backward(loss);}lv/=(double)targets;
 #else
-  nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,tool_label(d+pos,tn-pos),tool_reward(d,pos));lv=tape[loss].v;backward(loss);
+  nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,action_target,tool_reward(d,pos));lv=tape[loss].v;backward(loss);
 #endif
   opt_step++;float lr=.0007f*(float)(1.0/(1.0+.00002*(double)done));adam(opt_step,lr);sum+=lv;done++;
   if(done%500==0){double val=evaluate(valid,vn);double action_acc=evaluate_action_accuracy(valid,vn);printf("updates=%llu loss=%.4f val=%.4f action_acc=%.3f best=%.4f elapsed=%.1fs lr=%.6g tape=%d\n",(unsigned long long)(updates+done),sum/500,val,action_acc,best,now()-start,lr,nt);fflush(stdout);sum=0;if(val<best){best=val;if(save(bestpath,updates+done))perror("best checkpoint");else printf("  new best validation checkpoint: %s\n",bestpath);}if(save(ckpt,updates+done))perror("checkpoint");}
