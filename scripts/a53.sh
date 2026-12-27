@@ -36,18 +36,9 @@ case "${1:-help}" in
   make clean
   make
   ;;
- train)
-  need_file "${DATA:-corpus-replacement.txt}"
-  set -- ./a53reason train --data "${DATA:-corpus-replacement.txt}" --checkpoint "${CHECKPOINT:-agent-v1.a53x}" --steps "${UPDATES:-20000}"
-  [ -n "${DURATION:-}" ] && set -- "$@" --duration "$DURATION"
-  exec "$@"
-  ;;
- resume)
-  need_file "${DATA:-corpus-replacement.txt}"
-  need_file "${CHECKPOINT:-agent-v1.a53x}"
-  set -- ./a53reason resume --data "${DATA:-corpus-replacement.txt}" --checkpoint "${CHECKPOINT:-agent-v1.a53x}" --steps "${UPDATES:-20000}"
-  [ -n "${DURATION:-}" ] && set -- "$@" --duration "$DURATION"
-  exec "$@"
+ train|resume)
+  DATA="${DATA:-corpus-replacement.txt}" CHECKPOINT="${CHECKPOINT:-agent-v1.a53x}" \
+    UPDATES="${UPDATES:-20000}" DURATION="${DURATION:-30m}" sh scripts/agent-train.sh
   ;;
  infer)
   shift; [ "$#" -gt 0 ] || { echo 'Usage: sh scripts/a53.sh infer "prompt"' >&2; exit 2; }
