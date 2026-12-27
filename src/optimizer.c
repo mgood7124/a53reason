@@ -43,7 +43,7 @@ int a53_optimizer_import(A53Optimizer*o,const float*s,size_t n,uint64_t step){
 int a53_optimizer_step(A53Optimizer*o,float*p[6],const float*g[6],const size_t c[6],float lr,double gs){
  if(!o||!p||!g||!c||!(lr>0.0f)||!isfinite(gs))return -1;
  size_t total=0;for(unsigned k=0;k<6;k++)total+=c[k];if(total!=o->count)return -1;
- o->step++;double b1=0.9,b2=0.999,b3=0.9999,alpha=5.0,eps=1e-8;
+ o->step++;double b1=0.9,b2=o->type==A53_OPT_LION?0.99:0.999,b3=0.9999,alpha=5.0,eps=1e-8;
  double c1=1.0-pow(b1,(double)o->step),c2=1.0-pow(b2,(double)o->step),c3=1.0-pow(b3,(double)o->step);
  size_t off=0;
  for(unsigned group=0;group<6;group++){
