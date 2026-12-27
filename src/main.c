@@ -8,8 +8,8 @@ static void usage(const char *p) {
            "Usage:\n"
            "  %s --bench [--hidden N] [--steps N]\n"
            "  %s --make-demo FILE [--hidden N]\n"
-           "  %s --model FILE --prompt TEXT [--tokens N] [--temperature F] [--raw|--hex]\\n"
-           "  %s --model FILE --agent PROMPT [--tokens N] [--max-turns N] [--workspace DIR] [--verbose]\\n",p,p,p,p);
+           "  %s --model FILE --prompt TEXT [--tokens N] [--temperature F] [--raw|--hex]\n"
+           "  %s --model FILE --agent PROMPT [--tokens N] [--max-turns N] [--workspace DIR] [--verbose]\n",p,p,p,p);
 }
 static void print_escaped(const unsigned char *p, size_t n) {
     for(size_t i=0;i<n;i++) {
@@ -38,10 +38,10 @@ int main(int argc,char **argv) {
         else if(!strcmp(argv[i],"--verbose"))verbose=1;
         else if(!strcmp(argv[i],"--raw"))raw=1;
         else if(!strcmp(argv[i],"--hex"))hex=1;
-        else if(!strcmp(argv[i],"--temperature")&&i+1<argc){char *e=NULL;temperature=strtof(argv[++i],&e);if(!e||*e||temperature<=0.0f||temperature>5.0f){fprintf(stderr,"temperature must be >0 and <=5\\n");return 2;}}
+        else if(!strcmp(argv[i],"--temperature")&&i+1<argc){char *e=NULL;temperature=strtof(argv[++i],&e);if(!e||*e||temperature<=0.0f||temperature>5.0f){fprintf(stderr,"temperature must be >0 and <=5\n");return 2;}}
         else if(!strcmp(argv[i],"--make-demo")&&i+1<argc)demo=argv[++i];
         else if((!strcmp(argv[i],"--hidden")||!strcmp(argv[i],"--steps")||!strcmp(argv[i],"--tokens"))&&i+1<argc) {
-            unsigned x=number(argv[++i],0); if(!x){fprintf(stderr,"invalid numeric argument\\n");return 2;}
+            unsigned x=number(argv[++i],0); if(!x){fprintf(stderr,"invalid numeric argument\n");return 2;}
             if(!strcmp(argv[i-1],"--hidden"))hidden=x;else steps=x;
         } else {usage(argv[0]);return 2;}
     }
