@@ -9,6 +9,8 @@ make a53reason
 ./a53reason self-test
 REPLAY=${REPLAY:-agent-trajectories.txt}
 before=0
+before_success=0
+[ -f "$REPLAY" ] && before_success=$(grep -c '^\\[trajectory reward=1\\]' "$REPLAY" || :)
 [ -f "$REPLAY" ] && before=$(grep -c '^\[trajectory reward=1\]' "$REPLAY" || :)
 total=0
 run_case() {
