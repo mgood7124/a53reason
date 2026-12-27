@@ -138,7 +138,8 @@ int main(int argc,char**argv){
  init();if(load(ckpt,&updates)){updates=0;if(mode==2){fprintf(stderr,"cannot load compatible A53X2 checkpoint %s; train this model first\n",ckpt);return 1;}}
  if(mode==2)return A53_DIFFUSION?infer_diffusion(prompt,120):infer_looped(prompt,120);
  unsigned char*d;size_t n;if(read_data(data,&d,&n)){fprintf(stderr,"cannot read corpus %s (need >49 bytes)\n",data);return 1;}
-  size_t train_n=n-(n/10);if(train_n<CTX+2||n-train_n<CTX+2){fprintf(stderr,"corpus needs at least 500 bytes for the 90/10 train/validation split\\n");free(d);return 1;}\n double start=now(),loss=0;uint64_t done=0,report=1000;float lr=.0015f;
+ size_t train_n=n-(n/10);if(train_n<CTX+2||n-train_n<CTX+2){fprintf(stderr,"corpus needs at least 500 bytes for the 90/10 train/validation split\n");free(d);return 1;}
+ double start=now(),loss=0;uint64_t done=0,report=1000;float lr=.0015f;
  while(done<steps&&(duration==0.0||now()-start<duration)){
   size_t pos=(size_t)(rnd()%(uint32_t)(train_n-CTX-1))+CTX;
   unsigned char x[CTX];memcpy(x,d+pos-CTX,CTX);
