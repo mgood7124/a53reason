@@ -77,6 +77,14 @@ sh scripts/looped.sh
 sh scripts/diffusion.sh
 ```
 
+A unified no-argument workflow is also available. It builds both executables, resumes/trains the looped and diffusion checkpoints in sequence, and prints inference samples from both for a side-by-side check:
+
+```sh
+sh scripts/experimental.sh
+```
+
+Use `sh scripts/experimental.sh --help` for modes and overrides. For example, `UPDATES=100000 DURATION=30m PROMPT="A short explanation:" sh scripts/experimental.sh` trains each model for up to 30 minutes (or 100,000 updates), then samples both. Modes include `train`, `looped`, `diffusion`, `infer`, and `status`. This orchestrates the existing prototypes; it does not turn them into full Transformer or state-of-the-art text-diffusion architectures.
+
 Both support `train`, `resume`, `infer`, and `bench`; for example, `DURATION=30m sh scripts/looped.sh`, `UPDATES=50000 sh scripts/diffusion.sh resume`, or `PROMPT="A short explanation:" sh scripts/looped.sh infer`. Checkpoints are `looped.a53x` and `diffusion.a53x`; set `DATA`, `CHECKPOINT`, `UPDATES`, or `DURATION` to override defaults. Training reserves the final 10% of the corpus for validation, so provide at least 500 bytes. These are compact byte-level experiments, not production-scale language models or full-size Transformer/diffusion architectures. Validation loss measures performance on the held-out corpus tail; it does not guarantee general sentence quality.
 
 ## Model format
