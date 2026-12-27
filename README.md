@@ -61,37 +61,30 @@ BENCH_STEPS=50000 sh scripts/a53.sh bench
 A diagnostic pass checks files and prerequisites, not whether the model has learned useful language. The included `corpus-replacement.txt` is an approximately 20 KiB original starter corpus with varied technical explanations, dialogue, short narrative, and general prose. It is intended for exercising the training pipeline and diagnostics, not for producing coherent general text or a production model. Loss falling is evidence of fitting the corpus, not proof of generalization. The benchmark reports recurrent matrix-vector steps per second, not generated tokens per second.
 
 
-## Experimental CPU sequence-model prototypes
+## Experimental CPU sequence models
 
-Two separate experimental CPU executables are available and do not share or overwrite RNN checkpoints:
+The experimental CPU models are built from `src/experimental_v3.c`:
 
-- `a53loop`: a byte-level, three-iteration shared-weight attention encoder. Its byte embeddings and output head are trainable; gradients are propagated through the three attention iterations.
-- `a53diff`: a masked-byte denoising model. Training randomly masks context positions and learns to reconstruct a selected masked byte; inference progressively fills masked positions from left to right.
+- `a53loop`: shared-weight iterative causal attention for next-byte prediction.
+- `a53diff`: shared-weight masked-byte denoising with visible-context attention.
 
-Both use CPU AdamW, deterministic held-out validation on the final 10% of the corpus, and checkpoints containing model weights plus AdamW moments and step count. Checkpoints use the `A53X2` format. Earlier `A53X1` experimental checkpoints are incompatible; when starting a new training run, the launcher preserves an old checkpoint as `.v1.bak` before creating the new format. RNN checkpoints are unaffected.
-
-Build both with `make`. No-argument launchers start a default 20,000-update run using `corpus-replacement.txt`:
-
-```sh
-sh scripts/looped.sh
-sh scripts/diffusion.sh
-```
-
-A unified no-argument workflow is also available. It builds both executables, resumes/trains the looped and diffusion checkpoints in sequence, and prints inference samples from both for a side-by-side check:
+Run either model directly with `sh scripts/looped.sh` or `sh scripts/diffusion.sh`. For an automated train-and-compare session, use:
 
 ```sh
 sh scripts/experimental.sh
 ```
 
-Use `sh scripts/experimental.sh --help` for modes and overrides. For example, `UPDATES=100000 DURATION=30m PROMPT="A short explanation:" sh scripts/experimental.sh` trains each model for up to 30 minutes (or 100,000 updates), then samples both. Modes include `train`, `looped`, `diffusion`, `infer`, and `status`. This orchestrates the existing prototypes; it does not turn them into full Transformer or state-of-the-art text-diffusion architectures.
+The script builds both models, resumes/trains them in sequence, and generates samples. Modes are `train`, `looped`, `diffusion`, `infer`, and `status`. Set `UPDATES`, `DURATION`, `DATA`, `PROMPT`, `TEMPERATURE`, and `TOP_K` to control the run. Example:
 
-Both support `train`, `resume`, `infer`, and `bench`; for example, `DURATION=30m sh scripts/looped.sh`, `UPDATES=50000 sh scripts/diffusion.sh resume`, or `PROMPT="A short explanation:" sh scripts/looped.sh infer`. Checkpoints are `looped.a53x` and `diffusion.a53x`; set `DATA`, `CHECKPOINT`, `UPDATES`, or `DURATION` to override defaults. Training reserves the final 10% of the corpus for validation, so provide at least 500 bytes. These are compact byte-level experiments, not production-scale language models or full-size Transformer/diffusion architectures. Validation loss measures performance on the held-out corpus tail; it does not guarantee general sentence quality.
+```sh
+UPDATES=5000 DURATION=15m PROMPT="A short explanation:" TEMPERATURE=0.8 TOP_K=24 sh scripts/experimental.sh
+```
 
 ## Experimental CPU architecture v3
 
 The experimental launchers now build the v3 backend: a byte-level shared-iteration network with trainable Q/K/V and output projections, learned position embeddings, residual connections, layer normalization, and a tanh feed-forward sublayer. The looped predictor attends over the preceding context; the denoiser attends bidirectionally over visible bytes while learning to reconstruct randomly masked bytes. It uses C11 and CPU AdamW with global gradient clipping and a decaying learning rate. Context is 128 bytes, hidden width 16, feed-forward width 32, and three shared-weight refinement passes. The implementation uses reverse-mode scalar autodiff; memory use is higher than the original small prototype and training speed should be measured on-device.
 
-V3 checkpoints are `looped-v3.a53x` and `diffusion-v3.a53x`; they do not overwrite A53X2 checkpoints. Existing v2 executables are rebuilt from the v3 source by `make a53loop a53diff`. The unified `sh scripts/experimental.sh` workflow trains both and runs samples. V3 remains a small byte-level research model, not a production Transformer or evidence of sentence-level capability. Evaluate held-out loss and manually inspect generated text.
+V3 checkpoints are `looped-v3.a53x` and `diffusion-v3.a53x`, with best-validation snapshots stored as `.best` files. Inference automatically prefers the best-validation snapshot when available. They do not overwrite the earlier A53X2 checkpoints. `make a53loop a53diff` builds the v3 backend. Temperature, top-k, and recent-byte repetition controls are exposed through `TEMPERATURE` and `TOP_K`. A GitHub Actions workflow builds both executables on relevant pushes. V3 is a small byte-level research model, not a production Transformer or evidence of sentence-level capability; evaluate held-out loss and manually inspect generated text.
 
 ## Model format
 
