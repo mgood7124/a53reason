@@ -264,7 +264,7 @@ static int self_test(void){
  if(calculator("19*23",out,sizeof out)||strcmp(out,"437")){fprintf(stderr,"FAIL calculator: %s\n",out);failures++;}
  if(!calculator("1/0",out,sizeof out)){fprintf(stderr,"FAIL division-by-zero accepted\n");failures++;}
  if(tool_label((const unsigned char*)"TOOL {\"name\":\"calculator\",\"expression\":\"1+1\"}",48)!=0){fprintf(stderr,"FAIL action label calculator\n");failures++;}
- if(!safe_leaf("../README.md")||!safe_leaf("nested/file")||!safe_leaf("/etc/passwd")){fprintf(stderr,"FAIL path traversal guard\n");failures++;}
+ if(safe_leaf("../README.md")||safe_leaf("nested/file")||safe_leaf("/etc/passwd")){fprintf(stderr,"FAIL path traversal guard\n");failures++;}
  if(execute_tool("{\"name\":\"calculator\",\"expression\":\"8*(7+5)\"}",".","/tmp/a53reason-selftest-memory",out,sizeof out)||strcmp(out,"96")){fprintf(stderr,"FAIL tool dispatch: %s\n",out);failures++;}
  char memory[128];snprintf(memory,sizeof memory,"/tmp/a53reason-memory-%ld",(long)getpid());unlink(memory);
  if(execute_tool("{\"name\":\"remember\",\"value\":\"self-test memory marker\"}",".",memory,out,sizeof out)||execute_tool("{\"name\":\"memory_search\",\"query\":\"self-test memory marker\"}",".",memory,out,sizeof out)||!strstr(out,"self-test memory marker")){fprintf(stderr,"FAIL persistent memory\n");failures++;}
