@@ -38,7 +38,7 @@ The legacy RNN runtime, A53RNN model loader and TUI trainer are no longer built 
 
     sh scripts/agent-train.sh
 
-This combines a general corpus, hand-authored tool demonstrations, generated synthetic tool trajectories and successful execution replay. It creates a separate synthetic validation set and trains the language and action heads together.
+This combines a general corpus, hand-authored tool demonstrations, generated synthetic tool trajectories and reward-labeled execution replay. It creates a separate synthetic validation set and trains the language and action heads together.
 
 Common controls:
 
