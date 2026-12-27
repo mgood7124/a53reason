@@ -26,8 +26,9 @@ status:         show corpus/checkpoint/binary information.
 
 Environment:
   DATA=corpus-replacement.txt  UPDATES=20000  DURATION=30m
-  PROMPT="The model"           LOOP_CHECKPOINT=looped.a53x
-  DIFFUSION_CHECKPOINT=diffusion.a53x
+  PROMPT="The model"           LOOP_CHECKPOINT=looped-v3.a53x
+  DIFFUSION_CHECKPOINT=diffusion-v3.a53x
+  TEMPERATURE=0.85              TOP_K=32
 
 Duration accepts seconds or s/m/h suffixes. DURATION=0 uses UPDATES.
 Set UPDATES=0 with a positive DURATION for duration-only training.
