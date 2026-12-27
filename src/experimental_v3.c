@@ -101,7 +101,11 @@ static void adam(uint64_t step,float lr){double normg=0;for(int i=0;i<NP;i++)nor
 static int save(const char*p,uint64_t updates){FILE*f=fopen(p,"wb");if(!f)return-1;char magic[8]={0};memcpy(magic,MAGIC,5);uint32_t meta[6]={CKPT_VERSION,A53_DIFFUSION,D,V,CTX,LOOPS};int ok=fwrite(magic,8,1,f)==1&&fwrite(meta,sizeof meta,1,f)==1&&fwrite(&updates,sizeof updates,1,f)==1&&fwrite(&opt_step,sizeof opt_step,1,f)==1&&fwrite(P,sizeof P,1,f)==1&&fwrite(M,sizeof M,1,f)==1&&fwrite(S,sizeof S,1,f)==1;int e=fclose(f);return ok&&!e?0:-1;}
 static int load(const char*p,uint64_t*u){FILE*f=fopen(p,"rb");if(!f)return-1;char magic[8];uint32_t m[6];uint64_t step;int ok=fread(magic,8,1,f)==1&&!memcmp(magic,MAGIC,5)&&fread(m,sizeof m,1,f)==1&&m[0]==CKPT_VERSION&&m[1]==A53_DIFFUSION&&m[2]==D&&m[3]==V&&m[4]==CTX&&m[5]==LOOPS&&fread(u,sizeof *u,1,f)==1&&fread(&step,sizeof step,1,f)==1&&fread(P,sizeof P,1,f)==1&&fread(M,sizeof M,1,f)==1&&fread(S,sizeof S,1,f)==1;fclose(f);if(ok)opt_step=step;return ok?0:-1;}
 static int corpus(const char*p,unsigned char**d,size_t*n){FILE*f=fopen(p,"rb");if(!f)return-1;if(fseek(f,0,SEEK_END)){fclose(f);return-1;}long z=ftell(f);if(z<CTX+2||fseek(f,0,SEEK_SET)){fclose(f);return-1;}*d=malloc((size_t)z);if(!*d){fclose(f);return-1;}*n=fread(*d,1,(size_t)z,f);fclose(f);return*n>=CTX+2?0:-1;}
-static double evaluate(const unsigned char*d,size_t n){double total=0;int count=0;for(int i=0;i<64;i++){size_t pos=CTX+(size_t)i*(n-CTX-1)/64;unsigned char x[CTX],mask[CTX]={0};memcpy(x,d+pos-CTX,CTX);
+static double evaluate(const unsigned char*d,size_t n){double total=0;int count=0;for(int i=0;i<64;i++){size_t pos=CTX+(size_t)i*(n-CTX-1)/64;unsigned char x[CTX];
+#if A53_DIFFUSION
+ unsigned char mask[CTX]={0};
+#endif
+ memcpy(x,d+pos-CTX,CTX);
 #if A53_DIFFUSION
  int start=(i*17)%(CTX-4);for(int t=0;t<4;t++)mask[start+t]=1;for(int t=0;t<4;t++){int at=start+t;nt=0;int loss=forward(x,mask,1,x[at],at,NULL);total+=tape[loss].v;count++;}
 #else
@@ -130,7 +134,7 @@ static void infer(const char*prompt,int diffusion){
  }
  putchar('\n');
 }
-int main(int argc,char**argv){const char*data="corpus-replacement.txt",*validation=NULL,*ckpt=A53_DIFFUSION?"diffusion-v3.a53x":"looped-v3.a53x",*prompt="The model";uint64_t steps=20000,updates=0;double duration=0;int infer_mode=0;
+int main(int argc,char**argv){const char*data="corpus-replacement.txt",*validation=NULL,*ckpt=A53_DIFFUSION?"diffusion-v5.a53x":"looped-v3.a53x",*prompt="The model";uint64_t steps=20000,updates=0;double duration=0;int infer_mode=0;
  for(int i=1;i<argc;i++){if(!strcmp(argv[i],"infer"))infer_mode=1;else if(!strcmp(argv[i],"train")||!strcmp(argv[i],"resume"))infer_mode=0;else if(!strcmp(argv[i],"--data")&&i+1<argc)data=argv[++i];else if(!strcmp(argv[i],"--checkpoint")&&i+1<argc)ckpt=argv[++i];else if(!strcmp(argv[i],"--validation")&&i+1<argc)validation=argv[++i];else if(!strcmp(argv[i],"--prompt")&&i+1<argc)prompt=argv[++i];else if(!strcmp(argv[i],"--steps")&&i+1<argc)steps=strtoull(argv[++i],0,10);else if(!strcmp(argv[i],"--duration")&&i+1<argc){duration=duration_value(argv[++i]);if(duration<0)return 2;}else if(!strcmp(argv[i],"--temperature")&&i+1<argc){temperature=strtof(argv[++i],0);if(temperature<=0)return 2;}else if(!strcmp(argv[i],"--top-k")&&i+1<argc){top_k=atoi(argv[++i]);if(top_k<1||top_k>V)return 2;}else if(!strcmp(argv[i],"--help")){puts("train|resume|infer [--data FILE] [--validation FILE] [--checkpoint FILE] [--steps N] [--duration 30m] [--temperature F] [--top-k N] [--prompt TEXT]");return 0;}else return 2;}
  layout();init();if(infer_mode){static char bestname[1200];int bz=snprintf(bestname,sizeof bestname,"%s.best",ckpt);if(bz>0&&(size_t)bz<sizeof bestname){FILE*bf=fopen(bestname,"rb");if(bf){fclose(bf);ckpt=bestname;}}}if(load(ckpt,&updates)){init();updates=0;if(infer_mode){fprintf(stderr,"no compatible A53D5/A53X3 checkpoint: %s\n",ckpt);return 1;}FILE*f=fopen(ckpt,"rb");if(f){fclose(f);char b[1024];snprintf(b,sizeof b,"%s.incompatible.bak",ckpt);if(rename(ckpt,b)==0)fprintf(stderr,"preserved previous checkpoint as %s\n",b);}}
  if(infer_mode){infer(prompt,A53_DIFFUSION);return 0;}unsigned char*d,*vd=NULL;size_t n,vn=0;if(corpus(data,&d,&n)){fprintf(stderr,"cannot read training corpus %s (need at least %d bytes)\n",data,CTX+2);return 1;}size_t tn=validation?n:n-n/10;const unsigned char*valid;if(validation){if(corpus(validation,&vd,&vn)){fprintf(stderr,"cannot read validation corpus %s (need at least %d bytes)\n",validation,CTX+2);free(d);return 1;}valid=vd;}else{if(n-tn<CTX+2){fprintf(stderr,"corpus needs at least %d bytes\n",CTX*2+4);free(d);return 1;}valid=d+tn;vn=n-tn;}if(tn<CTX+2||vn<CTX+2){fprintf(stderr,"training and validation corpora must each contain at least %d bytes\n",CTX+2);free(vd);free(d);return 1;}
@@ -139,7 +143,11 @@ int main(int argc,char**argv){const char*data="corpus-replacement.txt",*validati
  double best=evaluate(valid,vn);
  if(load(bestpath,&saved_updates)==0)best=evaluate(valid,vn);
  memcpy(P,keepP,sizeof P);memcpy(M,keepM,sizeof M);memcpy(S,keepS,sizeof S);opt_step=saved_step;
- double start=now(),sum=0;uint64_t done=0;while(done<steps&&(duration==0||now()-start<duration)){size_t pos=CTX+(size_t)(rnd()%(uint32_t)(tn-CTX-1));unsigned char x[CTX],mask[CTX]={0};memcpy(x,d+pos-CTX,CTX);double lv=0;
+ double start=now(),sum=0;uint64_t done=0;while(done<steps&&(duration==0||now()-start<duration)){size_t pos=CTX+(size_t)(rnd()%(uint32_t)(tn-CTX-1));unsigned char x[CTX];
+#if A53_DIFFUSION
+ unsigned char mask[CTX]={0};
+#endif
+ memcpy(x,d+pos-CTX,CTX);double lv=0;
 #if A53_DIFFUSION
  int span=1+(int)(done/1000);if(span>8)span=8;int begin=(int)(rnd()%(uint32_t)(CTX-span+1));for(int t=0;t<span;t++)mask[begin+t]=1;int targets=span<4?span:4;for(int q=0;q<targets;q++){int at=begin+(q*span)/targets;nt=0;int loss=forward(x,mask,1,x[at],at,NULL);lv+=tape[loss].v;backward(loss);}lv/=(double)targets;
 #else
