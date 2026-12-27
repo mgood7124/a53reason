@@ -20,7 +20,6 @@ A53Reason Termux helper
 Environment overrides:
   DATA=corpus.txt HIDDEN=64 SEQ=32 UPDATES=<n> DURATION=30m
   CHECKPOINT=a53reason.ckpt MODEL=model.a53r
-  DURATION=30m (optional training wall-clock limit)
   TOKENS=100 TEMPERATURE=0.8
   BENCH_STEPS=10000 BENCH_HIDDEN=32
 EOF
@@ -62,11 +61,12 @@ case "${1:-help}" in
     resume)
         need_file "${DATA:-corpus.txt}"
         need_file "${CHECKPOINT:-a53reason.ckpt}"
-        set -- ./a53train --data "${DATA:-corpus.txt}" --hidden "${HIDDEN:-32}" --auto-seq \
+        set -- ./a53train --data "${DATA:-corpus.txt}" --hidden "${HIDDEN:-64}" --auto-seq \
             --resume "${CHECKPOINT:-a53reason.ckpt}" --checkpoint "${CHECKPOINT:-a53reason.ckpt}" \
             --save-every "${SAVE_EVERY:-500}" --output "${MODEL:-model.a53r}" --optimizer "${OPTIMIZER:-adamw}" --profile
         if [ -n "${SEQ:-}" ]; then set -- "$@" --seq "$SEQ"; fi
         if [ -n "${UPDATES:-}" ]; then set -- "$@" --updates "$UPDATES"; fi
+        if [ -n "${DURATION:-}" ]; then set -- "$@" --duration "$DURATION"; fi
         exec "$@"
         ;;
     infer)
