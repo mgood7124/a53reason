@@ -22,7 +22,8 @@ train:          train/resume both models without inference.
 looped:         train/resume looped attention, then infer.
 diffusion:      train/resume diffusion, then infer.
 infer:          load both existing checkpoints and generate samples.
-status:         show corpus/checkpoint/binary information.\ncorpus:         download and prepare larger public-domain train/validation text.
+status:         show corpus/checkpoint/binary information.
+corpus:         download and prepare larger public-domain train/validation text.
 
 Environment:
   DATA=corpus-replacement.txt  UPDATES=20000  DURATION=30m
@@ -55,6 +56,9 @@ run_diff_infer() {
 
 case "$MODE" in
   -h|--help|help) usage ;;
+  corpus)
+    sh scripts/prepare-corpus.sh "$@"
+    ;;
   status)
     printf 'Corpus: '; if [ -f "$DATA" ]; then wc -c < "$DATA"; else echo "missing ($DATA)"; fi
     for f in a53loop a53diff "$LOOP_CKPT" "$DIFF_CKPT"; do
