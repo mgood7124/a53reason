@@ -50,7 +50,7 @@ run_loop_infer() {
 }
 run_diff_infer() {
   echo "=== DIFFUSION: sample ==="
-  sh scripts/diffusion.sh infer --checkpoint "$DIFF_CKPT" --prompt "$PROMPT" "$@"
+  sh scripts/diffusion.sh infer --checkpoint "$DIFF_CKPT" --prompt "$PROMPT" --temperature "${TEMPERATURE:-0.85}" --top-k "${TOP_K:-32}" "$@"
 }
 
 case "$MODE" in
