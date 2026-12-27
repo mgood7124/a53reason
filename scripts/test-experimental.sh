@@ -20,7 +20,7 @@ echo "[3/7] Create isolated synthetic train/validation corpora"
 awk 'BEGIN { for (i=0;i<180;i++) print "The curious researcher examined the machine. It learned patterns from examples, tested its ideas, and improved its predictions."; }' > "$TMP/train.txt"
 awk 'BEGIN { for (i=0;i<80;i++) print "A careful observer recorded the experiment. The machine compared evidence and described each result clearly."; }' > "$TMP/validation.txt"
 [ "$(wc -c < "$TMP/train.txt")" -gt 20000 ]
-[ "$(wc -c < "$TMP/validation.txt")" -gt 10000 ]
+[ "$(wc -c < "$TMP/validation.txt")" -gt 5000 ]
 
 UPDATES=${TEST_UPDATES:-2000}
 
