@@ -1,37 +1,45 @@
-# A53Reason training plan
-# Edit this file before starting a53train. Values are read at startup.
-# Set checkpoint_every=0 to disable periodic automatic checkpoints.
-checkpoint_every=500
+# A53Reason sentence-learning objectives (CPU AdamW)
+# Completion requires validation loss at or below the target for 3 checks.
+# Update counts create safety checkpoints; they do not imply capability.
+checkpoint_every=1000
+target_validation=1.30
 
-# Long-term challenge: beat a properly measured held-out unigram baseline.
-# The starter corpus estimate is approximately 3.0002 nats/byte.
-target_validation=3.0002
-# Each objective completes only after its validation target is met on 3
-# consecutive validation evaluations. Update counts trigger safety checkpoints,
-# not objective completion.
-
-# Milestones are update counts. Each description is shown in the trainer UI.
 goal1.updates=5000
-goal1.validation=3.10
-goal1.title=Establish useful sequence learning
-goal1.description=Reach validation loss 3.10 or lower for three consecutive checks. Update count is a checkpoint, not completion.
+goal1.validation=2.00
+goal1.title=Learn stable word boundaries
+goal1.description=Expected: fewer broken word fragments; spaces and common word transitions become consistent. Verify on fixed unseen prompts.
 
 goal2.updates=10000
-goal2.validation=3.07
-goal2.title=Improve generalization
-goal2.description=Reach validation loss 3.07 or lower for three consecutive checks. Watch for validation deterioration.
+goal2.validation=1.90
+goal2.title=Produce short grammatical clauses
+goal2.description=Expected: short subject-verb-object clauses with fewer repeated-word loops. Manually score 10 fixed prompts.
 
 goal3.updates=20000
-goal3.validation=3.04
-goal3.title=Close the baseline gap
-goal3.description=Reach validation loss 3.04 or lower for three consecutive checks. Keep the validation split fixed.
+goal3.validation=1.80
+goal3.title=Complete simple sentences
+goal3.description=Expected: generated sentences usually reach a terminal punctuation mark and preserve basic syntax across 20 prompts.
 
 goal4.updates=30000
-goal4.validation=3.02
-goal4.title=Approach the unigram baseline
-goal4.description=Reach validation loss 3.02 or lower for three consecutive checks. This is a stretch objective, not a deadline.
+goal4.validation=1.70
+goal4.title=Maintain sentence-level coherence
+goal4.description=Expected: adjacent clauses remain related, with fewer abrupt topic changes and malformed continuations.
 
 goal5.updates=50000
-goal5.validation=3.00
-goal5.title=Beat the unigram baseline
-goal5.description=Reach validation loss 3.00 or lower for three consecutive checks. Compare against a correctly measured unigram baseline.
+goal5.validation=1.60
+goal5.title=Generate coherent short paragraphs
+goal5.description=Expected: multiple connected sentences with consistent subject matter. Test on prompts absent from training data.
+
+goal6.updates=75000
+goal6.validation=1.50
+goal6.title=Improve generalization and variety
+goal6.description=Expected: varied sentence structures without relying on copied training passages. Check held-out loss and prompt diversity.
+
+goal7.updates=100000
+goal7.validation=1.40
+goal7.title=Maintain multi-sentence context
+goal7.description=Expected: sustain a topic over several sentences and resolve simple references. This is a stretch target for this small RNN.
+
+goal8.updates=150000
+goal8.validation=1.30
+goal8.title=Reliable short-form prose
+goal8.description=Expected: mostly grammatical short passages across fixed unseen prompts. Requires independent human evaluation; validation loss alone cannot certify fluency.
