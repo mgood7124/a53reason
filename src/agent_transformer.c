@@ -298,6 +298,8 @@ int main(int argc,char**argv){
   else if(!strcmp(argv[i],"--help")){puts("a53reason {train|resume|infer|agent|self-test|bench} [--data FILE] [--checkpoint FILE] [--steps N] [--duration 30m] [--prompt TEXT] [--tokens N] [--max-turns N] [--workspace DIR] [--memory FILE] [--replay FILE]");return 0;}
   else return 2;
  }
+ if(!strcmp(mode,"self-test"))return self_test();
+ if(!strcmp(mode,"bench"))return benchmark((unsigned)steps);
  layout();init();
  if(!strcmp(mode,"agent")||!strcmp(mode,"infer")){
   char bestname[1200];int z=snprintf(bestname,sizeof bestname,"%s.best",ckpt);if(z>0&&(size_t)z<sizeof bestname){FILE*f=fopen(bestname,"rb");if(f){fclose(f);ckpt=bestname;}}
