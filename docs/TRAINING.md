@@ -21,7 +21,7 @@ The trainer writes an atomic float32 recovery checkpoint periodically and on exi
   --resume a53reason.ckpt --checkpoint a53reason.ckpt --output model.a53r
 ```
 
-The checkpoint stores weights, update/token counters, learning rate, and EMA loss. SGD has no momentum state to restore. It does not store the corpus cursor, so a resumed run starts again at the beginning of the corpus. The A53R export quantizes each matrix independently to signed int8 and keeps biases as float32.
+The checkpoint stores weights, update/token counters, learning rate, and EMA loss. AdamW is the default CPU optimizer; its moment state is restored on resume. It does not store the corpus cursor, so a resumed run starts again at the beginning of the corpus. The A53R export quantizes each matrix independently to signed int8 and keeps biases as float32.
 
 ## Adaptive sequence length and telemetry
 
@@ -63,3 +63,12 @@ The script compares hidden=32 with BPTT 8, 16, and 32, using separate checkpoint
 For sufficiently large corpora, the trainer automatically reserves the final 10% of the input file as a held-out validation segment; only the first 90% is used for gradient updates. The dashboard shows validation cross-entropy and perplexity separately from training loss. Validation is evaluated at startup and every 500 updates. It uses the current weights without modifying them. Very short corpora (less than roughly twice the BPTT window) are trained in full and show validation as unavailable.
 
 Watch the trend rather than a single value: if training loss keeps falling while validation loss rises for several evaluations, the model is beginning to overfit. Compare the same fixed inference prompts at checkpoints as a qualitative complement; stochastic completions can vary between runs.
+
+
+## Wall-clock duration and AdamW sentence-learning plan
+
+AdamW is the default optimizer. A fresh trainer run defaults to hidden size 64 and BPTT 32 (both remain configurable); the Termux helper also defaults to hidden size 64 and selects AdamW. Set a hard wall-clock limit with `--duration`: examples are `--duration 1800`, `--duration 30m`, or `--duration 1h`. Supported suffixes are seconds (`s`), minutes (`m`), and hours (`h`); the maximum is seven days. The timer includes paused time. Duration and update limits can be combined; whichever is reached first stops training, saves the final checkpoint, and exports the model. For the helper, use `DURATION=30m sh scripts/a53.sh train` or `DURATION=2h sh scripts/a53.sh resume`.
+
+The root `.goal` file now defines eight progressively harder held-out-loss objectives, with expected language behaviours ranging from stable word boundaries to short multi-sentence prose. Validation loss is the automated gate; sentence quality must still be checked manually with the same fixed prompts because byte-level cross-entropy cannot certify grammaticality or meaning. Update milestones only create safety checkpoints. Do not interpret a milestone as proof that the associated language capability has been achieved.
+
+The supplied starter corpus is only about 20 KiB and is explicitly a pipeline/demo corpus. A bigger hidden state or longer training duration cannot compensate for insufficient, repetitive data. For a meaningful sentence-capability experiment, train on a substantially larger, varied, legally usable prose corpus (ideally several megabytes or more), keep a genuinely separate held-out set, and avoid putting validation text in the training file. This small tanh RNN has a maximum BPTT window of 32, so long-range coherence remains an architectural limitation even after these training changes.
