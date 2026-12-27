@@ -111,11 +111,11 @@ static int corpus(const char*p,unsigned char**d,size_t*n){FILE*f=fopen(p,"rb");i
 static int tool_label(const unsigned char*p,size_t n){
  if(n<8||memcmp(p,"TOOL ",5))return -1;
  const char*q=(const char*)p+5;
- if(strstr(q,"\\"name\\":\\"calculator\\""))return 0;
- if(strstr(q,"\\"name\\":\\"clock\\""))return 1;
- if(strstr(q,"\\"name\\":\\"read_file\\""))return 2;
- if(strstr(q,"\\"name\\":\\"remember\\""))return 3;
- if(strstr(q,"\\"name\\":\\"memory_search\\""))return 4;
+ if(strstr(q,"\"name\":\"calculator\""))return 0;
+ if(strstr(q,"\"name\":\"clock\""))return 1;
+ if(strstr(q,"\"name\":\"read_file\""))return 2;
+ if(strstr(q,"\"name\":\"remember\""))return 3;
+ if(strstr(q,"\"name\":\"memory_search\""))return 4;
  return -1;
 }
 static int predict_action(const char*context,float*prob){
@@ -222,6 +222,15 @@ static int log_trajectory(const char*path,const char*prompt,const char*call,cons
 static int add_context(char*ctx,size_t cap,size_t*used,const char*s){
  size_t n=strlen(s);if(n>=cap-*used)return -1;memcpy(ctx+*used,s,n+1);*used+=n;return 0;
 }
+static const char*action_name(int a){static const char*n[ACTIONS]={"calculator","clock","read_file","remember","memory_search"};return a>=0&&a<ACTIONS?n[a]:"calculator";}
+static int action_index(const char*n){for(int i=0;i<ACTIONS;i++)if(!strcmp(n,action_name(i)))return i;return -1;}
+static int json_escape(const char*s,char*out,size_t cap){size_t n=0;for(;*s;s++){unsigned char ch=(unsigned char)*s;if(ch=='"'||ch=='\\'){if(n+2>=cap)return -1;out[n++]='\\';out[n++]=(char)ch;}else if(ch=='\n'||ch=='\r'||ch=='\t'){if(n+2>=cap)return -1;out[n++]='\\';out[n++]=ch=='\n'?'n':ch=='\r'?'r':'t';}else if(ch>=32){if(n+1>=cap)return -1;out[n++]=(char)ch;}}if(n>=cap)return -1;out[n]=0;return 0;}
+static int canonical_action(int action,const char*request,char*out,size_t cap){
+ if(action==1){snprintf(out,cap,"{\"name\":\"clock\"}");return 0;}
+ const char*key=action==0?"expression":action==2?"path":action==3?"value":"query";
+ char value[1024],escaped[2048];if(json_string(request,key,value,sizeof value)||json_escape(value,escaped,sizeof escaped))return -1;
+ int n=snprintf(out,cap,"{\"name\":\"%s\",\"%s\":\"%s\"}",action_name(action),key,escaped);return n<0||(size_t)n>=cap?-1:0;
+}
 static int agent_run(const char*prompt,const char*workspace,const char*memory,const char*replay,unsigned tokens,unsigned max_turns){
  enum{CC=8192,GG=2048};char*ctx=calloc(CC,1),*gen=calloc(GG,1),*obs=calloc(2048,1);if(!ctx||!gen||!obs){free(ctx);free(gen);free(obs);return 1;}
  size_t used=0;const char*system=
@@ -239,6 +248,9 @@ static int agent_run(const char*prompt,const char*workspace,const char*memory,co
   char*end=strchr(call,'\n');if(!end)end=call+strlen(call);size_t n=(size_t)(end-(call+5));if(n>=GG)n=GG-1;
   char request[GG];memcpy(request,call+5,n);request[n]=0;
   if(end!=call+strlen(call))*end=0;
+  char policy[CC];size_t policy_len=used;memcpy(policy,ctx,used+1);size_t prefix=(size_t)(call-gen);if(prefix<GG&&policy_len+prefix+1<CC){memcpy(policy+policy_len,gen,prefix);policy_len+=prefix;policy[policy_len]=0;}
+  float action_prob[ACTIONS];int selected=predict_action(policy,action_prob);int generated=-1;char generated_name[64];if(!json_string(request,"name",generated_name,sizeof generated_name))generated=action_index(generated_name);
+  if(selected!=generated&&action_prob[selected]>=.55f){char fixed[GG];if(!canonical_action(selected,request,fixed,sizeof fixed))snprintf(request,sizeof request,"%s",fixed);}
   int rc=execute_tool(request,workspace,memory,obs,2048);
   (void)log_trajectory(replay,prompt,request,obs,rc==0);
   if(add_context(ctx,CC,&used,gen)||add_context(ctx,CC,&used,"\nObservation: ")||add_context(ctx,CC,&used,obs)||add_context(ctx,CC,&used,"\nAssistant: ")){fprintf(stderr,"agent context limit reached\n");break;}
