@@ -1,0 +1,41 @@
+name: Transformer agent build
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/agent_transformer.c'
+      - 'src/experimental_v3.c'
+      - 'Makefile'
+      - 'scripts/agent*.sh'
+      - 'scripts/generate-agent-data.sh'
+      - 'scripts/test-agent.sh'
+      - 'scripts/eval-agent.sh'
+      - 'data/agent/**'
+      - 'docs/AGENT.md'
+      - '.github/workflows/agent-transformer.yml'
+  pull_request:
+    paths:
+      - 'src/agent_transformer.c'
+      - 'src/experimental_v3.c'
+      - 'Makefile'
+      - 'scripts/agent*.sh'
+      - 'scripts/generate-agent-data.sh'
+      - 'scripts/test-agent.sh'
+      - 'scripts/eval-agent.sh'
+      - 'data/agent/**'
+      - 'docs/AGENT.md'
+      - '.github/workflows/agent-transformer.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler
+        run: sudo apt-get update && sudo apt-get install -y clang make
+      - name: Build primary Transformer agent and experimental models
+        run: make a53reason a53loop a53diff
+      - name: Check shell scripts
+        run: |
+          for f in scripts/a53.sh scripts/agent.sh scripts/agent-train.sh scripts/generate-agent-data.sh scripts/test-agent.sh scripts/eval-agent.sh scripts/bench-transformer.sh scripts/doctor.sh; do sh -n "$f"; done
+      - name: Deterministic agent tests
+        run: sh scripts/test-agent.sh
