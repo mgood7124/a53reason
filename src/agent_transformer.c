@@ -293,7 +293,12 @@ static int self_test(void){
  if(calculator("19*23",out,sizeof out)||strcmp(out,"437")){fprintf(stderr,"FAIL calculator: %s\n",out);failures++;}
  if(!calculator("1/0",out,sizeof out)){fprintf(stderr,"FAIL division-by-zero accepted\n");failures++;}
  if(tool_label((const unsigned char*)"TOOL {\"name\":\"calculator\",\"expression\":\"1+1\"}",strlen("TOOL {\"name\":\"calculator\",\"expression\":\"1+1\"}"))!=0){fprintf(stderr,"FAIL action label calculator\n");failures++;}
+ if(tool_label((const unsigned char*)"TOOL {\"name\":\"clock\"}",strlen("TOOL {\"name\":\"clock\"}"))!=1){fprintf(stderr,"FAIL action label clock\n");failures++;}
+ if(tool_label((const unsigned char*)"TOOL {\"name\":\"read_file\",\"path\":\"README.md\"}",strlen("TOOL {\"name\":\"read_file\",\"path\":\"README.md\"}"))!=2){fprintf(stderr,"FAIL action label read_file\n");failures++;}
+ if(tool_label((const unsigned char*)"TOOL {\"name\":\"remember\",\"value\":\"x\"}",strlen("TOOL {\"name\":\"remember\",\"value\":\"x\"}"))!=3){fprintf(stderr,"FAIL action label remember\n");failures++;}
+ if(tool_label((const unsigned char*)"TOOL {\"name\":\"memory_search\",\"query\":\"x\"}",strlen("TOOL {\"name\":\"memory_search\",\"query\":\"x\"}"))!=4){fprintf(stderr,"FAIL action label memory_search\n");failures++;}
  if(safe_leaf("../README.md")||safe_leaf("nested/file")||safe_leaf("/etc/passwd")){fprintf(stderr,"FAIL path traversal guard\n");failures++;}
+ const unsigned char failed_trace[]="[tool_reward=0]\\nAssistant: TOOL {}";if(tool_reward(failed_trace,sizeof failed_trace-1)!=0.0f){fprintf(stderr,"FAIL negative reward extraction\n");failures++;}
  if(execute_tool("{\"name\":\"calculator\",\"expression\":\"8*(7+5)\"}",".","/tmp/a53reason-selftest-memory",out,sizeof out)||strcmp(out,"96")){fprintf(stderr,"FAIL tool dispatch: %s\n",out);failures++;}
  if(execute_tool("{\"name\":\"read_file\",\"path\":\"README.md\"}",".","/tmp/a53reason-selftest-memory",out,sizeof out)||!strstr(out,"A53Reason")){fprintf(stderr,"FAIL read_file tool: %s\n",out);failures++;}
  char memory[128];snprintf(memory,sizeof memory,"/tmp/a53reason-memory-%ld",(long)getpid());unlink(memory);
