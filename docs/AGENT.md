@@ -30,11 +30,11 @@ Run:
 
     sh scripts/agent-train.sh
 
-The workflow combines the general corpus, authored demonstrations, generated arithmetic trajectories and successful replay examples. A held-out synthetic validation set is generated separately. The five-class action head is trained with an auxiliary cross-entropy loss at exact TOOL boundaries. Tool-call positions are oversampled during training because they are sparse in ordinary byte streams.
+The workflow combines the general corpus, authored demonstrations, generated arithmetic trajectories and reward-labeled replay examples. A held-out synthetic validation set is generated separately. The five-class action head is trained with a reward-baselined policy-gradient loss at exact TOOL boundaries; tool-call positions are oversampled. Tool-call positions are oversampled during training because they are sparse in ordinary byte streams.
 
 ## Reward feedback
 
-The trainer replays successful tool trajectories twice and excludes failed ones. This is reward-weighted offline supervised fine-tuning. It is not PPO, online policy-gradient RL or a proof that the model has learned a robust policy. Execution success is a narrow reward signal; final-answer quality still requires separate evaluation.
+The trainer includes successful and failed tool trajectories. A fixed 0.5 reward baseline reinforces successful action classes and discourages failed ones; successful trajectories are replayed twice more. This is offline REINFORCE-style policy-gradient learning for the action head, not PPO or online RL over the complete language policy. Execution success is a narrow reward signal; final-answer quality still requires separate evaluation.
 
 ## Evaluation
 
