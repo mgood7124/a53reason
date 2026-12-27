@@ -43,7 +43,7 @@ static int load(const char*p,uint64_t*u){
 }
 static void softmax(float*z,float*p){float mx=z[0];for(int i=1;i<V;i++)if(z[i]>mx)mx=z[i];double s=0;for(int i=0;i<V;i++){p[i]=expf(fmaxf(-30,z[i]-mx));s+=p[i];}for(int i=0;i<V;i++)p[i]/=(float)s;}
 static void adam(float*p,float*g,float*m,float*v,size_t n,float lr){
- opt_step++;float c1=1-powf(ADAM_B1,(float)opt_step),c2=1-powf(ADAM_B2,(float)opt_step);
+ float c1=1-powf(ADAM_B1,(float)opt_step),c2=1-powf(ADAM_B2,(float)opt_step);
  for(size_t i=0;i<n;i++){m[i]=ADAM_B1*m[i]+(1-ADAM_B1)*g[i];v[i]=ADAM_B2*v[i]+(1-ADAM_B2)*g[i]*g[i];float mh=m[i]/c1,vh=v[i]/c2;p[i]-=lr*(mh/(sqrtf(vh)+ADAM_EPS)+WD*p[i]);}
 }
 static float qin[LOOPS][D],qout[LOOPS][D],alpha[LOOPS][CTX],cv[LOOPS][D];
@@ -75,7 +75,7 @@ static double train_looped(const unsigned char*x,int target,float lr){
   }
   memcpy(dh,dq,sizeof dh);
  }
- adam(&E[0][0],&ge[0][0],&mE[0][0],&vE[0][0],(size_t)V*D,lr);
+ opt_step++;adam(&E[0][0],&ge[0][0],&mE[0][0],&vE[0][0],(size_t)V*D,lr);
  adam(&W[0][0],&gw[0][0],&mW[0][0],&vW[0][0],(size_t)V*D,lr);
  adam(B,gb,mB,vB,V,lr);
  return loss;
@@ -88,7 +88,7 @@ static double train_diffusion(const unsigned char*x,int target,float lr){
  for(int v=0;v<V;v++){g[v]=p[v]-(v==target?1.0f:0.0f);gb[v]=g[v];for(int j=0;j<D;j++){gw[v][j]=g[v]*h[j];dh[j]+=W[v][j]*g[v];}}
  int n=0;for(int t=0;t<CTX;t++)if(!mask[t])n++;
  if(n)for(int t=0;t<CTX;t++)if(!mask[t]){int id=x[t];for(int j=0;j<D;j++)ge[id][j]+=dh[j]*(1-h[j]*h[j])/(float)n;}
- adam(&E[0][0],&ge[0][0],&mE[0][0],&vE[0][0],(size_t)V*D,lr);adam(&W[0][0],&gw[0][0],&mW[0][0],&vW[0][0],(size_t)V*D,lr);adam(B,gb,mB,vB,V,lr);return loss;
+ opt_step++;adam(&E[0][0],&ge[0][0],&mE[0][0],&vE[0][0],(size_t)V*D,lr);adam(&W[0][0],&gw[0][0],&mW[0][0],&vW[0][0],(size_t)V*D,lr);adam(B,gb,mB,vB,V,lr);return loss;
 }
 static int read_data(const char*p,unsigned char**out,size_t*n){FILE*f=fopen(p,"rb");if(!f)return-1;if(fseek(f,0,SEEK_END)){fclose(f);return-1;}long z=ftell(f);if(z<CTX+2||fseek(f,0,SEEK_SET)){fclose(f);return-1;}*out=malloc((size_t)z);if(!*out){fclose(f);return-1;}*n=fread(*out,1,(size_t)z,f);fclose(f);return*n>=CTX+2?0:-1;}
 static int infer_looped(const char*prompt,unsigned count){
@@ -96,13 +96,18 @@ static int infer_looped(const char*prompt,unsigned count){
  for(unsigned s=0;s<count;s++){float h[D],z[V],p[V];attention_encode(ctx,h);output(h,z,p);float r=uni(),c=0;int pick=0;for(;pick<V-1;pick++){c+=p[pick];if(r<=c)break;}unsigned char ch=(unsigned char)pick;putchar(isprint(ch)||ch=='\n'||ch=='\t'?ch:'.');memmove(ctx,ctx+1,CTX-1);ctx[CTX-1]=ch;}putchar('\n');return 0;
 }
 static int infer_diffusion(const char*prompt,unsigned count){
- unsigned char ctx[CTX]={0},mask[CTX];size_t n=strlen(prompt);if(n>CTX)n=CTX;memcpy(ctx+CTX-n,prompt+strlen(prompt)-n,n);for(int i=0;i<CTX;i++)mask[i]=(unsigned char)(i<CTX-(int)n);
- for(unsigned s=0;s<count;s++){
-  float h[D],z[V],p[V];mean_encode(ctx,mask,h);output(h,z,p);float r=uni(),c=0;int pick=0;for(;pick<V-1;pick++){c+=p[pick];if(r<=c)break;}
-  ctx[CTX-1]=(unsigned char)pick;mask[CTX-1]=0;putchar(isprint((unsigned char)pick)||pick=='\n'||pick=='\t'?pick:'.');
-  memmove(ctx,ctx+1,CTX-1);memmove(mask,mask+1,CTX-1);ctx[CTX-1]=0;mask[CTX-1]=1;
+ unsigned char ctx[CTX]={0},mask[CTX];size_t n=strlen(prompt);if(n>CTX)n=CTX;
+ memcpy(ctx,prompt,n);for(int i=0;i<CTX;i++)mask[i]=(unsigned char)(i>=(int)n);
+ unsigned produced=0;
+ while(produced<count){
+  int at=-1;for(int i=0;i<CTX;i++)if(mask[i]){at=i;break;}
+  if(at<0){memmove(ctx,ctx+1,CTX-1);memmove(mask,mask+1,CTX-1);ctx[CTX-1]=0;mask[CTX-1]=1;continue;}
+  float h[D],z[V],p[V];mean_encode(ctx,mask,h);output(h,z,p);
+  float r=uni(),sum=0;int pick=0;for(;pick<V-1;pick++){sum+=p[pick];if(r<=sum)break;}
+  ctx[at]=(unsigned char)pick;mask[at]=0;
+  putchar(isprint((unsigned char)pick)||pick=='\\n'||pick=='\\t'?pick:'.');produced++;
  }
- putchar('\n');return 0;
+ putchar('\\n');return 0;
 }
 int main(int argc,char**argv){
  const char*data="corpus-replacement.txt",*ckpt=A53_DIFFUSION?"diffusion.a53x":"looped.a53x",*prompt="The model";
