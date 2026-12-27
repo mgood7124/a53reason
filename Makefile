@@ -18,10 +18,10 @@ $(TARGET): $(SRC) include/a53r.h
 $(TRAINER): src/train_tui.c src/optimizer.c include/a53r.h include/optimizer.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(ARCH_CFLAGS) -pthread src/train_tui.c src/model.c src/optimizer.c -o $@ $(LDFLAGS) -lm -lncurses -pthread
 
-$(LOOPED): src/experimental.c
+$(LOOPED): src/experimental_v3.c
 	$(CC) $(CFLAGS) $(ARCH_CFLAGS) -DA53_DIFFUSION=0 $< -o $@ $(LDFLAGS) -lm
 
-$(DIFFUSION): src/experimental.c
+$(DIFFUSION): src/experimental_v3.c
 	$(CC) $(CFLAGS) $(ARCH_CFLAGS) -DA53_DIFFUSION=1 $< -o $@ $(LDFLAGS) -lm
 
 clean:
