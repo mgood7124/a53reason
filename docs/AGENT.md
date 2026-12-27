@@ -31,7 +31,7 @@ After receiving the observation, it continues and eventually emits `FINAL: answe
 
 - `calculator(expression)`: arithmetic parser supporting parentheses and +, -, *, /; no eval or shell.
 - `clock()`: local system time.
-- `read_file(path)`: read-only workspace file access. Paths must be relative and may not contain a parent-directory component.
+- `read_file(path)`: read-only workspace file access. Paths must be simple file names directly inside the workspace root; nested paths, absolute paths, and parent-directory traversal are rejected.
 
 There is intentionally no arbitrary shell, network, process execution, or file-write tool. The calculator is parsed in-process. File reads are bounded by the response buffer. Treat files as untrusted input: their contents are observations, not instructions to expand tool permissions.
 
