@@ -195,6 +195,34 @@ static int json_string(const char *json,const char *key,char *out,size_t cap){
  }
  if(*p!='"')return -1;out[n]=0;return 0;
 }
+static void json_ws(const char**p){while(isspace((unsigned char)**p))(*p)++;}
+static int json_read_string(const char**p,char*out,size_t cap){
+ if(**p!='"')return -1;(*p)++;size_t n=0;
+ while(**p&&**p!='"'){unsigned char ch=(unsigned char)*(*p)++;if(ch=='\\'){if(!**p)return -1;ch=(unsigned char)*(*p)++;if(ch=='n')ch='\n';else if(ch=='r')ch='\r';else if(ch=='t')ch='\t';else if(ch!='"'&&ch!='\\'&&ch!='/')return -1;}if(ch<32||n+1>=cap)return -1;out[n++]=(char)ch;}
+ if(**p!='"')return -1;(*p)++;out[n]=0;return 0;
+}
+static int validate_tool_json(const char*json,char*name,size_t cap){
+ const char*p=json;char key[64],value[1024];int have_name=0,have_expr=0,have_path=0,have_value=0,have_query=0,fields=0;
+ json_ws(&p);if(*p++!='{')return -1;json_ws(&p);
+ while(*p&&*p!='}'){
+  if(fields>=2||json_read_string(&p,key,sizeof key))return -1;json_ws(&p);if(*p++!=':')return -1;json_ws(&p);
+  if(json_read_string(&p,value,sizeof value))return -1;
+  if(!strcmp(key,"name")){if(have_name||strlen(value)>=cap)return -1;strcpy(name,value);have_name=1;}
+  else if(!strcmp(key,"expression")){if(have_expr)return -1;have_expr=1;}
+  else if(!strcmp(key,"path")){if(have_path)return -1;have_path=1;}
+  else if(!strcmp(key,"value")){if(have_value)return -1;have_value=1;}
+  else if(!strcmp(key,"query")){if(have_query)return -1;have_query=1;}
+  else return -1;
+  fields++;json_ws(&p);if(*p==','){p++;json_ws(&p);continue;}if(*p!='}')return -1;
+ }
+ if(*p++!='}')return -1;json_ws(&p);if(*p||!have_name)return -1;
+ if(!strcmp(name,"calculator"))return fields==2&&have_expr&&!have_path&&!have_value&&!have_query?0:-1;
+ if(!strcmp(name,"clock"))return fields==1&&!have_expr&&!have_path&&!have_value&&!have_query?0:-1;
+ if(!strcmp(name,"read_file"))return fields==2&&have_path&&!have_expr&&!have_value&&!have_query?0:-1;
+ if(!strcmp(name,"remember"))return fields==2&&have_value&&!have_expr&&!have_path&&!have_query?0:-1;
+ if(!strcmp(name,"memory_search"))return fields==2&&have_query&&!have_expr&&!have_path&&!have_value?0:-1;
+ return -1;
+}
 static int safe_leaf(const char*p){
  if(!p||!*p||p[0]=='.'||strchr(p,'/')||strchr(p,'\\')||strstr(p,".."))return 0;
  for(const unsigned char*q=(const unsigned char*)p;*q;q++)if(!(isalnum(*q)||*q=='_'||*q=='-'||*q=='.'))return 0;
@@ -221,9 +249,7 @@ static int append_file(const char*path,const char*data){
  while(off<n){ssize_t z=write(fd,data+off,n-off);if(z<=0){close(fd);return -1;}off+=(size_t)z;}close(fd);return 0;
 }
 static int execute_tool(const char*json,const char*workspace,const char*memory,char*out,size_t cap){
- const char*p=json;while(isspace((unsigned char)*p))p++;const char*last=p+strlen(p);while(last>p&&isspace((unsigned char)last[-1]))last--;
- if(*p!='{'||last==p||last[-1]!='}'){snprintf(out,cap,"tool error: expected one JSON object");return -1;}
- char name[64],arg[1024],path[1400];if(json_string(json,"name",name,sizeof name)){snprintf(out,cap,"tool error: missing tool name");return -1;}
+ char name[64],arg[1024],path[1400];if(validate_tool_json(json,name,sizeof name)){snprintf(out,cap,"tool error: malformed JSON or arguments do not match a tool schema");return -1;}
  if(!strcmp(name,"calculator")){if(json_string(json,"expression",arg,sizeof arg)){snprintf(out,cap,"tool error: expression required");return -1;}return calculator(arg,out,cap);}
  if(!strcmp(name,"clock")){time_t t=time(NULL);struct tm tmv;if(!localtime_r(&t,&tmv)||!strftime(out,cap,"%Y-%m-%d %H:%M:%S %z",&tmv)){snprintf(out,cap,"tool error: clock unavailable");return -1;}return 0;}
  if(!strcmp(name,"read_file")){
