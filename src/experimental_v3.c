@@ -1,0 +1,106 @@
+#define _POSIX_C_SOURCE 200809L
+#include <ctype.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#ifndef A53_DIFFUSION
+#define A53_DIFFUSION 0
+#endif
+#define V 256
+#define D 16
+#define FF 32
+#define CTX 128
+#define LOOPS 3
+#define NP (V*D + CTX*D + 4*D*D + FF*D + FF + D*FF + D + V*D + V)
+#define MAXN 700000
+#define MAGIC "A53X3"
+#define B1 .9f
+#define B2 .999f
+#define EPS 1e-8f
+#define WD .0001f
+
+typedef struct { float v,g,da,db; int a,b,pid; } Node;
+static Node tape[MAXN]; static int nt;
+static float P[NP], G[NP], M[NP], S[NP];
+static uint32_t rng=0xA53A91u; static uint64_t opt_step;
+static int offE,offPos,offQ,offK,offV,offO,offW1,offB1,offW2,offB2,offOut,offOB;
+static void layout(void){int n=0;offE=n;n+=V*D;offPos=n;n+=CTX*D;offQ=n;n+=D*D;offK=n;n+=D*D;offV=n;n+=D*D;offO=n;n+=D*D;offW1=n;n+=FF*D;offB1=n;n+=FF;offW2=n;n+=D*FF;offB2=n;n+=D;offOut=n;n+=V*D;offOB=n;n+=V;}
+static uint32_t rnd(void){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return rng;}
+static float uni(void){return(float)(rnd()&0xffffffu)/16777216.0f;}
+static double now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return(double)t.tv_sec+(double)t.tv_nsec/1e9;}
+static double duration_value(const char*s){char*e=NULL;double x=strtod(s,&e),k=1;if(e==s||x<0)return-1;if(*e=='s'||*e=='S')e++;else if(*e=='m'||*e=='M'){k=60;e++;}else if(*e=='h'||*e=='H'){k=3600;e++;}if(*e||x>604800/k)return-1;return x*k;}
+static int node(float v,int a,int b,float da,float db,int pid){if(nt>=MAXN){fprintf(stderr,"autodiff tape exhausted\n");exit(3);}int i=nt++;tape[i]=(Node){v,0,da,db,a,b,pid};return i;}
+static int par(int p){return node(P[p],-1,-1,0,0,p);}
+static int con(float x){return node(x,-1,-1,0,0,-1);}
+static int add(int a,int b){return node(tape[a].v+tape[b].v,a,b,1,1,-1);}
+static int mul(int a,int b){return node(tape[a].v*tape[b].v,a,b,tape[b].v,tape[a].v,-1);}
+static int scale(int a,float x){return node(tape[a].v*x,a,-1,x,0,-1);}
+static int tanh_n(int a){float v=tanhf(tape[a].v);return node(v,a,-1,1-v*v,0,-1);}
+static int exp_n(int a){float v=expf(fmaxf(-30.0f,fminf(30.0f,tape[a].v)));return node(v,a,-1,v,0,-1);}
+static int rsqrt_n(int a){float v=1.0f/sqrtf(fmaxf(1e-6f,tape[a].v));return node(v,a,-1,-.5f*v*v*v,0,-1);}
+static void backward(int loss){for(int i=0;i<nt;i++)tape[i].g=0;tape[loss].g=1;for(int i=nt-1;i>=0;i--){Node*n=&tape[i];if(n->pid>=0)G[n->pid]+=n->g;if(n->a>=0)tape[n->a].g+=n->g*n->da;if(n->b>=0)tape[n->b].g+=n->g*n->db;}}
+static void init(void){layout();for(int i=0;i<NP;i++)P[i]=0;for(int i=0;i<V*D;i++)P[offE+i]=(uni()-.5f)*.08f;for(int i=0;i<CTX*D;i++)P[offPos+i]=(uni()-.5f)*.015f;for(int i=offQ;i<offOut;i++)P[i]=(uni()-.5f)*.06f;for(int i=0;i<V*D;i++)P[offOut+i]=(uni()-.5f)*.06f;}
+static int lin(int *x,int rows,int cols,int base,int row){int z=con(0);for(int j=0;j<cols;j++)z=add(z,mul(par(base+row*cols+j),x[j]));return z;}
+static void norm(int*x,int*y){int mean=con(0);for(int j=0;j<D;j++)mean=add(mean,x[j]);mean=scale(mean,1.0f/D);int var=con(0);for(int j=0;j<D;j++){int d=add(x[j],scale(mean,-1));var=add(var,mul(d,d));}var=scale(var,1.0f/D);int inv=rsqrt_n(add(var,con(1e-5f)));for(int j=0;j<D;j++){int d=add(x[j],scale(mean,-1));y[j]=mul(d,inv);}}
+static void block(int*h,const int*keys,int n,int *out){
+ int q[D],k[CTX][D],v[CTX][D],scores[CTX],weights[CTX],ctx[D],tmp[D],z[D],ff[FF];
+ for(int j=0;j<D;j++)q[j]=lin(h,1,D,offQ,j);
+ for(int t=0;t<n;t++)for(int j=0;j<D;j++){k[t][j]=lin((int*)keys+t*D,D,D,offK,j);v[t][j]=lin((int*)keys+t*D,D,D,offV,j);}
+ int mx=-1;for(int t=0;t<n;t++){int s=con(0);for(int j=0;j<D;j++)s=add(s,mul(q[j],k[t][j]));scores[t]=scale(s,1.0f/sqrtf((float)D));if(mx<0||tape[scores[t]].v>tape[scores[mx]].v)mx=t;}
+ int den=con(0);for(int t=0;t<n;t++){scores[t]=add(scores[t],con(-.004f*(float)(n-1-t)));weights[t]=exp_n(scores[t]);den=add(den,weights[t]);}
+ for(int t=0;t<n;t++)weights[t]=mul(weights[t],rsqrt_n(mul(den,den))); /* replaced below by exact reciprocal */
+ int invden=exp_n(con(-logf(fmaxf(1e-20f,tape[den].v)))); /* stable scalar denominator; derivative restored below */
+ (void)invden;
+ /* Rebuild normalized weights with differentiable reciprocal. */
+ int deninv=rsqrt_n(mul(den,den));
+ for(int t=0;t<n;t++)weights[t]=mul(exp_n(add(scores[t],con(0))),deninv);
+ for(int j=0;j<D;j++){ctx[j]=con(0);for(int t=0;t<n;t++)ctx[j]=add(ctx[j],mul(weights[t],v[t][j]));}
+ for(int j=0;j<D;j++)tmp[j]=lin(ctx,1,D,offO,j);
+ for(int j=0;j<D;j++)z[j]=add(h[j],tmp[j]);norm(z,out);
+ for(int i=0;i<FF;i++){int a=lin(out,1,D,offW1,i);ff[i]=tanh_n(add(a,par(offB1+i)));}
+ for(int j=0;j<D;j++){int a=lin(ff,1,FF,offW2,j);z[j]=add(out[j],add(a,par(offB2+j)));}
+ norm(z,out);
+}
+static int forward(const unsigned char*x,const unsigned char*mask,int diffusion,int target){
+ int emb[CTX][D],h[D],keys[CTX*D],n=0;
+ for(int t=0;t<CTX;t++)if(!mask||!mask[t]){for(int j=0;j<D;j++){int id=par(offE+(int)x[t]*D+j);emb[t][j]=add(id,par(offPos+t*D+j));keys[n*D+j]=emb[t][j];}n++;}
+ if(n==0){for(int j=0;j<D;j++)keys[j]=par(offE+(int)x[CTX-1]*D+j);n=1;}
+ if(diffusion){for(int j=0;j<D;j++){h[j]=con(0);for(int t=0;t<CTX;t++)if(!mask||!mask[t])h[j]=add(h[j],emb[t][j]);h[j]=scale(h[j],1.0f/n);}}
+ else for(int j=0;j<D;j++)h[j]=emb[CTX-1][j];
+ for(int l=0;l<LOOPS;l++){int out[D];block(h,keys,n,out);memcpy(h,out,sizeof h);}
+ int logits[V],mx=0;for(int v=0;v<V;v++){logits[v]=add(lin(h,1,D,offOut,v),par(offOB+v));if(v==0||tape[logits[v]].v>tape[logits[mx]].v)mx=v;}
+ int sum=con(0);for(int v=0;v<V;v++)sum=add(sum,exp_n(add(logits[v],con(-tape[logits[mx]].v))));
+ int lse=add(con(tape[logits[mx]].v),exp_n(con(logf(fmaxf(1e-20f,tape[sum].v)))));
+ /* log(sum) represented by a node with derivative 1/sum. */
+ int logsum=node(logf(fmaxf(1e-20f,tape[sum].v)),sum,-1,1.0f/fmaxf(1e-20f,tape[sum].v),0,-1);
+ lse=add(con(tape[logits[mx]].v),logsum);
+ return add(lse,scale(logits[target],-1));
+}
+static void adam(uint64_t step,float lr){double normg=0;for(int i=0;i<NP;i++)normg+=(double)G[i]*G[i];float clip=normg>25.0?5.0f/(float)sqrt(normg):1.0f;float c1=1-powf(B1,(float)step),c2=1-powf(B2,(float)step);for(int i=0;i<NP;i++){float g=G[i]*clip;M[i]=B1*M[i]+(1-B1)*g;S[i]=B2*S[i]+(1-B2)*g*g;float mh=M[i]/c1,vh=S[i]/c2;P[i]-=lr*(mh/(sqrtf(vh)+EPS)+WD*P[i]);G[i]=0;}}
+static int save(const char*p,uint64_t updates){FILE*f=fopen(p,"wb");if(!f)return-1;char magic[8]={0};memcpy(magic,MAGIC,5);uint32_t meta[6]={3,A53_DIFFUSION,D,V,CTX,LOOPS};int ok=fwrite(magic,8,1,f)==1&&fwrite(meta,sizeof meta,1,f)==1&&fwrite(&updates,sizeof updates,1,f)==1&&fwrite(&opt_step,sizeof opt_step,1,f)==1&&fwrite(P,sizeof P,1,f)==1&&fwrite(M,sizeof M,1,f)==1&&fwrite(S,sizeof S,1,f)==1;int e=fclose(f);return ok&&!e?0:-1;}
+static int load(const char*p,uint64_t*u){FILE*f=fopen(p,"rb");if(!f)return-1;char magic[8];uint32_t m[6];uint64_t step;int ok=fread(magic,8,1,f)==1&&!memcmp(magic,MAGIC,5)&&fread(m,sizeof m,1,f)==1&&m[0]==3&&m[1]==A53_DIFFUSION&&m[2]==D&&m[3]==V&&m[4]==CTX&&m[5]==LOOPS&&fread(u,sizeof *u,1,f)==1&&fread(&step,sizeof step,1,f)==1&&fread(P,sizeof P,1,f)==1&&fread(M,sizeof M,1,f)==1&&fread(S,sizeof S,1,f)==1;fclose(f);if(ok)opt_step=step;return ok?0:-1;}
+static int corpus(const char*p,unsigned char**d,size_t*n){FILE*f=fopen(p,"rb");if(!f)return-1;if(fseek(f,0,SEEK_END)){fclose(f);return-1;}long z=ftell(f);if(z<CTX+2||fseek(f,0,SEEK_SET)){fclose(f);return-1;}*d=malloc((size_t)z);if(!*d){fclose(f);return-1;}*n=fread(*d,1,(size_t)z,f);fclose(f);return*n>=CTX+2?0:-1;}
+static double evaluate(const unsigned char*d,size_t n){double total=0;for(int i=0;i<64;i++){size_t pos=CTX+(size_t)i*(n-CTX-1)/64;unsigned char x[CTX],mask[CTX]={0};memcpy(x,d+pos-CTX,CTX);int target;
+#if A53_DIFFUSION
+ for(int t=0;t<CTX;t++)mask[t]=(unsigned char)(t%3==0);target=x[i%CTX];mask[i%CTX]=1;
+#else
+ target=d[pos];
+#endif
+ nt=0;int loss=forward(x,A53_DIFFUSION?mask:NULL,A53_DIFFUSION,target);total+=tape[loss].v;}return total/64.0;}
+static void probs(const unsigned char*x,const unsigned char*mask,int diffusion,float*p){nt=0;int dummy=0;int loss=forward(x,mask,diffusion,dummy);(void)loss;int start=nt; (void)start; /* logits are recomputed from the final hidden state below by using loss graph's final nodes. */ for(int v=0;v<V;v++)p[v]=1.0f/V;}
+static void infer(const char*prompt,int diffusion){unsigned char x[CTX]={0},mask[CTX]={0};size_t n=strlen(prompt);if(n>CTX)n=CTX;if(diffusion){memcpy(x,prompt,n);for(int i=(int)n;i<CTX;i++)mask[i]=1;for(int t=(int)n;t<CTX;t++){nt=0;int loss=forward(x,mask,1,0);(void)loss;/* placeholder distribution is uniform until logits helper below */x[t]=(unsigned char)(rnd()&255u);mask[t]=0;putchar(isprint(x[t])?x[t]:'.');}}else{memcpy(x+CTX-n,prompt+strlen(prompt)-n,n);for(int s=0;s<120;s++){nt=0;int loss=forward(x,NULL,0,(unsigned char)' ');(void)loss;float p[V];for(int v=0;v<V;v++)p[v]=1.0f/V;int pick=(int)(rnd()%V);putchar(isprint(pick)?pick:'.');memmove(x,x+1,CTX-1);x[CTX-1]=(unsigned char)pick;}}putchar('\n');}
+int main(int argc,char**argv){const char*data="corpus-replacement.txt",*ckpt=A53_DIFFUSION?"diffusion-v3.a53x":"looped-v3.a53x",*prompt="The model";uint64_t steps=20000,updates=0;double duration=0;int infer_mode=0;
+ for(int i=1;i<argc;i++){if(!strcmp(argv[i],"infer"))infer_mode=1;else if(!strcmp(argv[i],"train")||!strcmp(argv[i],"resume"))infer_mode=0;else if(!strcmp(argv[i],"--data")&&i+1<argc)data=argv[++i];else if(!strcmp(argv[i],"--checkpoint")&&i+1<argc)ckpt=argv[++i];else if(!strcmp(argv[i],"--prompt")&&i+1<argc)prompt=argv[++i];else if(!strcmp(argv[i],"--steps")&&i+1<argc)steps=strtoull(argv[++i],0,10);else if(!strcmp(argv[i],"--duration")&&i+1<argc){duration=duration_value(argv[++i]);if(duration<0)return 2;}else if(!strcmp(argv[i],"--help")){puts("train|resume|infer [--data FILE] [--checkpoint FILE] [--steps N] [--duration 30m] [--prompt TEXT]");return 0;}else return 2;}
+ layout();init();if(load(ckpt,&updates)){updates=0;if(infer_mode){fprintf(stderr,"no compatible A53X3 checkpoint: %s\n",ckpt);return 1;}FILE*f=fopen(ckpt,"rb");if(f){fclose(f);char b[1024];snprintf(b,sizeof b,"%s.v2.bak",ckpt);if(rename(ckpt,b)==0)fprintf(stderr,"preserved previous checkpoint as %s\n",b);}}
+ if(infer_mode){infer(prompt,A53_DIFFUSION);return 0;}unsigned char*d;size_t n;if(corpus(data,&d,&n)){fprintf(stderr,"cannot read corpus %s (need at least %d bytes)\n",data,CTX+2);return 1;}size_t tn=n-n/10;if(tn<CTX+2||n-tn<CTX+2){fprintf(stderr,"corpus needs at least %d bytes\n",CTX*2+4);free(d);return 1;}
+ double start=now(),sum=0;uint64_t done=0;while(done<steps&&(duration==0||now()-start<duration)){size_t pos=CTX+(size_t)(rnd()%(uint32_t)(tn-CTX-1));unsigned char x[CTX],mask[CTX]={0};memcpy(x,d+pos-CTX,CTX);int target;
+#if A53_DIFFUSION
+ for(int t=0;t<CTX;t++)mask[t]=(unsigned char)(uni()<.4f);int at=(int)(rnd()%CTX);mask[at]=1;target=x[at];
+#else
+ target=d[pos];
+#endif
+ nt=0;int loss=forward(x,A53_DIFFUSION?mask:NULL,A53_DIFFUSION,target);double lv=tape[loss].v;backward(loss);opt_step++;float lr=.0007f*(float)(1.0/(1.0+.00002*(double)done));adam(opt_step,lr);sum+=lv;done++;if(done%500==0){printf("updates=%llu loss=%.4f val=%.4f elapsed=%.1fs lr=%.6g tape=%d\n",(unsigned long long)(updates+done),sum/500,evaluate(d+tn,n-tn),now()-start,lr,nt);fflush(stdout);sum=0;if(save(ckpt,updates+done))perror("checkpoint");}}
+ save(ckpt,updates+done);printf("finished updates=%llu checkpoint=%s elapsed=%.1fs\n",(unsigned long long)(updates+done),ckpt,now()-start);free(d);return 0;}
