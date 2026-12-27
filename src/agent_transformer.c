@@ -111,7 +111,7 @@ static int corpus(const char*p,unsigned char**d,size_t*n){FILE*f=fopen(p,"rb");i
 static int span_has(const unsigned char*p,size_t n,const char*s){size_t z=strlen(s);if(z>n)return 0;for(size_t i=0;i+z<=n;i++)if(!memcmp(p+i,s,z))return 1;return 0;}
 static int tool_label(const unsigned char*p,size_t n){
  if(n<8||memcmp(p,"TOOL ",5))return -1;
- p+=5;n-=5;
+ p+=5;n-=5;for(size_t i=0;i<n;i++)if(p[i]=='\n'){n=i;break;}
  if(span_has(p,n,"\"name\":\"calculator\""))return 0;
  if(span_has(p,n,"\"name\":\"clock\""))return 1;
  if(span_has(p,n,"\"name\":\"read_file\""))return 2;
