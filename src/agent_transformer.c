@@ -348,7 +348,7 @@ int main(int argc,char**argv){
   nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,tool_label(d+pos,tn-pos));lv=tape[loss].v;backward(loss);
 #endif
   opt_step++;float lr=.0007f*(float)(1.0/(1.0+.00002*(double)done));adam(opt_step,lr);sum+=lv;done++;
-  if(done%500==0){double val=evaluate(valid,vn);printf("updates=%llu loss=%.4f val=%.4f best=%.4f elapsed=%.1fs lr=%.6g tape=%d\n",(unsigned long long)(updates+done),sum/500,val,best,now()-start,lr,nt);fflush(stdout);sum=0;if(val<best){best=val;if(save(bestpath,updates+done))perror("best checkpoint");else printf("  new best validation checkpoint: %s\n",bestpath);}if(save(ckpt,updates+done))perror("checkpoint");}
+  if(done%500==0){double val=evaluate(valid,vn);double action_acc=evaluate_action_accuracy(valid,vn);printf("updates=%llu loss=%.4f val=%.4f action_acc=%.3f best=%.4f elapsed=%.1fs lr=%.6g tape=%d\n",(unsigned long long)(updates+done),sum/500,val,action_acc,best,now()-start,lr,nt);fflush(stdout);sum=0;if(val<best){best=val;if(save(bestpath,updates+done))perror("best checkpoint");else printf("  new best validation checkpoint: %s\n",bestpath);}if(save(ckpt,updates+done))perror("checkpoint");}
  }
  save(ckpt,updates+done);printf("finished updates=%llu checkpoint=%s elapsed=%.1fs\n",(unsigned long long)(updates+done),ckpt,now()-start);free(vd);free(d);return 0;
 }
