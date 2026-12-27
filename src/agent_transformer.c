@@ -85,7 +85,7 @@ static void block(int*h,const int*k,const int*v,int n,int *out){
  for(int j=0;j<D;j++){int a=lin(ff,1,FF,offW2,j);z[j]=add(out[j],add(a,par(offB2+j)));}
  norm(z,out);
 }
-static int forward(const unsigned char*x,const unsigned char*mask,int diffusion,int target,int target_pos,float *outp,float *actionp,int action_target){
+static int forward(const unsigned char*x,const unsigned char*mask,int diffusion,int target,int target_pos,float *outp,float *actionp,int action_target,float action_reward){
  int emb[CTX][D],h[D],keys[CTX*D],kall[CTX*D],vall[CTX*D],n=0;
  for(int t=0;t<CTX;t++)if(!mask||!mask[t]){for(int j=0;j<D;j++){int id=par(offE+(int)x[t]*D+j);emb[t][j]=add(id,par(offPos+t*D+j));keys[n*D+j]=emb[t][j];}n++;}
  if(n==0){for(int j=0;j<D;j++)keys[j]=par(offE+(int)x[CTX-1]*D+j);n=1;}
@@ -102,7 +102,7 @@ static int forward(const unsigned char*x,const unsigned char*mask,int diffusion,
  if(outp)for(int v=0;v<V;v++)outp[v]=expf(fmaxf(-30.0f,tape[logits[v]].v-tape[logits[mx]].v))/denom;
  int logsum=node(logf(fmaxf(1e-20f,tape[sum].v)),sum,-1,1.0f/fmaxf(1e-20f,tape[sum].v),0,-1);
  int lse=add(con(tape[logits[mx]].v),logsum);
- int loss=add(lse,scale(logits[target],-1));if(action_target>=0&&action_target<ACTIONS){int asum=con(0);for(int a=0;a<ACTIONS;a++)asum=add(asum,exp_n(add(alogits[a],con(-tape[alogits[amx]].v))));int als=node(logf(fmaxf(1e-20f,tape[asum].v)),asum,-1,1.0f/fmaxf(1e-20f,tape[asum].v),0,-1);int ace=add(add(con(tape[alogits[amx]].v),als),scale(alogits[action_target],-1));loss=add(loss,scale(ace,.5f));}return loss;
+ int loss=add(lse,scale(logits[target],-1));if(action_target>=0&&action_target<ACTIONS){int asum=con(0);for(int a=0;a<ACTIONS;a++)asum=add(asum,exp_n(add(alogits[a],con(-tape[alogits[amx]].v))));int als=node(logf(fmaxf(1e-20f,tape[asum].v)),asum,-1,1.0f/fmaxf(1e-20f,tape[asum].v),0,-1);int logprob=add(add(alogits[action_target],con(-tape[alogits[amx]].v)),scale(als,-1));float advantage=action_reward-.5f;loss=add(loss,scale(logprob,-advantage));}return loss;
 }
 static void adam(uint64_t step,float lr){double normg=0;for(int i=0;i<NP;i++)normg+=(double)G[i]*G[i];float clip=normg>25.0?5.0f/(float)sqrt(normg):1.0f;float c1=1-powf(B1,(float)step),c2=1-powf(B2,(float)step);for(int i=0;i<NP;i++){float g=G[i]*clip;M[i]=B1*M[i]+(1-B1)*g;S[i]=B2*S[i]+(1-B2)*g*g;float mh=M[i]/c1,vh=S[i]/c2;P[i]-=lr*(mh/(sqrtf(vh)+EPS)+WD*P[i]);G[i]=0;}}
 static int save(const char*p,uint64_t updates){FILE*f=fopen(p,"wb");if(!f)return-1;char magic[8]={0};memcpy(magic,MAGIC,5);uint32_t meta[6]={CKPT_VERSION,A53_DIFFUSION,D,V,CTX,LOOPS};int ok=fwrite(magic,8,1,f)==1&&fwrite(meta,sizeof meta,1,f)==1&&fwrite(&updates,sizeof updates,1,f)==1&&fwrite(&opt_step,sizeof opt_step,1,f)==1&&fwrite(P,sizeof P,1,f)==1&&fwrite(M,sizeof M,1,f)==1&&fwrite(S,sizeof S,1,f)==1;int e=fclose(f);return ok&&!e?0:-1;}
@@ -121,7 +121,7 @@ static int tool_label(const unsigned char*p,size_t n){
 }
 static int predict_action(const char*context,float*prob){
  unsigned char x[CTX]={0};size_t n=strlen(context);if(n>CTX)n=CTX;memcpy(x+CTX-n,context+strlen(context)-n,n);
- nt=0;(void)forward(x,NULL,0,0,CTX-1,NULL,prob,-1);int best=0;for(int i=1;i<ACTIONS;i++)if(prob[i]>prob[best])best=i;return best;
+ nt=0;(void)forward(x,NULL,0,0,CTX-1,NULL,prob,-1,1.0f);int best=0;for(int i=1;i<ACTIONS;i++)if(prob[i]>prob[best])best=i;return best;
 }
 static double evaluate(const unsigned char*d,size_t n){double total=0;int count=0;for(int i=0;i<64;i++){size_t pos=CTX+(size_t)i*(n-CTX-1)/64;unsigned char x[CTX];
 #if A53_DIFFUSION
@@ -129,11 +129,16 @@ static double evaluate(const unsigned char*d,size_t n){double total=0;int count=
 #endif
  memcpy(x,d+pos-CTX,CTX);
 #if A53_DIFFUSION
- int start=(i*17)%(CTX-4);for(int t=0;t<4;t++)mask[start+t]=1;for(int t=0;t<4;t++){int at=start+t;nt=0;int loss=forward(x,mask,1,x[at],at,NULL,NULL,-1);total+=tape[loss].v;count++;}
+ int start=(i*17)%(CTX-4);for(int t=0;t<4;t++)mask[start+t]=1;for(int t=0;t<4;t++){int at=start+t;nt=0;int loss=forward(x,mask,1,x[at],at,NULL,NULL,-1,1.0f);total+=tape[loss].v;count++;}
 #else
  nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,-1);total+=tape[loss].v;count++;
 #endif
  }return total/(double)count;}
+static float tool_reward(const unsigned char*d,size_t pos){
+ size_t start=pos>CTX?pos-CTX:0;size_t n=pos-start;
+ if(span_has(d+start,n,"[tool_reward=0]"))return 0.0f;
+ return 1.0f;
+}
 static double evaluate_action_accuracy(const unsigned char*d,size_t n){
  unsigned total=0,correct=0;
  for(size_t pos=CTX;pos+8<n;pos++){
@@ -154,14 +159,14 @@ static int generate_text(const char *prompt,int diffusion,unsigned limit,char *o
   for(unsigned step=0;step<limit&&used+1<cap;step++){
    int at=-1;for(int i=0;i<CTX;i++)if(mask[i]){at=i;break;}
    if(at<0){memmove(x,x+1,CTX-1);memmove(mask,mask+1,CTX-1);x[CTX-1]=0;mask[CTX-1]=1;at=CTX-1;}
-   nt=0;float p[V];(void)forward(x,mask,1,0,at,p,NULL,-1);int pick=sample(p,x+CTX-32,32);
+   nt=0;float p[V];(void)forward(x,mask,1,0,at,p,NULL,-1,1.0f);int pick=sample(p,x+CTX-32,32);
    x[at]=(unsigned char)pick;mask[at]=0;
    out[used++]=(char)(isprint((unsigned char)pick)||pick==' '||pick=='\n'||pick=='\t'?pick:'.');
   }
  }else{
   memcpy(x+CTX-n,prompt+strlen(prompt)-n,n);
   for(unsigned step=0;step<limit&&used+1<cap;step++){
-   nt=0;float p[V];(void)forward(x,NULL,0,0,CTX-1,p,NULL,-1);int pick=sample(p,x+CTX-32,32);
+   nt=0;float p[V];(void)forward(x,NULL,0,0,CTX-1,p,NULL,-1,1.0f);int pick=sample(p,x+CTX-32,32);
    out[used++]=(char)(isprint((unsigned char)pick)||pick==' '||pick=='\n'||pick=='\t'?pick:'.');
    memmove(x,x+1,CTX-1);x[CTX-1]=(unsigned char)pick;
   }
@@ -228,7 +233,7 @@ static int execute_tool(const char*json,const char*workspace,const char*memory,c
 }
 static int log_trajectory(const char*path,const char*prompt,const char*call,const char*observation,int reward){
  FILE*f=fopen(path,"a");if(!f)return -1;
- fprintf(f,"\n[trajectory reward=%d]\nUser: %.500s\nAssistant: TOOL %.1000s\nObservation: %.1000s\nAssistant: %s\n",reward,prompt,call,observation,reward?"FINAL: tool completed successfully.":"FINAL: tool returned an error.");
+ fprintf(f,"\n[trajectory reward=%d]\nUser: %.500s\n[tool_reward=%d]\nAssistant: TOOL %.1000s\nObservation: %.1000s\nAssistant: %s\n",reward,prompt,reward,call,observation,reward?"FINAL: tool completed successfully.":"FINAL: tool returned an error.");
  return fclose(f);
 }
 static int add_context(char*ctx,size_t cap,size_t*used,const char*s){
@@ -286,7 +291,7 @@ static int self_test(void){
 }
 static int benchmark(unsigned steps){
  unsigned char x[CTX]={0};float p[V],a[ACTIONS];for(unsigned i=0;i<CTX;i++)x[i]=(unsigned char)('a'+i%26);
- double start=now();for(unsigned i=0;i<steps;i++){nt=0;(void)forward(x,NULL,0,0,CTX-1,p,a,-1);}
+ double start=now();for(unsigned i=0;i<steps;i++){nt=0;(void)forward(x,NULL,0,0,CTX-1,p,a,-1,1.0f);}
  double elapsed=now()-start;printf("looped-transformer forward passes=%u elapsed=%.3fs rate=%.2f passes/s action_head=%d\n",steps,elapsed,elapsed>0?(double)steps/elapsed:0,ACTIONS);return 0;
 }
 int main(int argc,char**argv){
@@ -343,9 +348,9 @@ int main(int argc,char**argv){
 #endif
   memcpy(x,d+pos-CTX,CTX);double lv=0;
 #if A53_DIFFUSION
-  int span=1+(int)(done/1000);if(span>8)span=8;int begin=(int)(rnd()%(uint32_t)(CTX-span+1));for(int t=0;t<span;t++)mask[begin+t]=1;int targets=span<4?span:4;for(int q=0;q<targets;q++){int at=begin+(q*span)/targets;nt=0;int loss=forward(x,mask,1,x[at],at,NULL,NULL,-1);lv+=tape[loss].v;backward(loss);}lv/=(double)targets;
+  int span=1+(int)(done/1000);if(span>8)span=8;int begin=(int)(rnd()%(uint32_t)(CTX-span+1));for(int t=0;t<span;t++)mask[begin+t]=1;int targets=span<4?span:4;for(int q=0;q<targets;q++){int at=begin+(q*span)/targets;nt=0;int loss=forward(x,mask,1,x[at],at,NULL,NULL,-1,1.0f);lv+=tape[loss].v;backward(loss);}lv/=(double)targets;
 #else
-  nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,tool_label(d+pos,tn-pos));lv=tape[loss].v;backward(loss);
+  nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,tool_label(d+pos,tn-pos),tool_reward(d,pos));lv=tape[loss].v;backward(loss);
 #endif
   opt_step++;float lr=.0007f*(float)(1.0/(1.0+.00002*(double)done));adam(opt_step,lr);sum+=lv;done++;
   if(done%500==0){double val=evaluate(valid,vn);double action_acc=evaluate_action_accuracy(valid,vn);printf("updates=%llu loss=%.4f val=%.4f action_acc=%.3f best=%.4f elapsed=%.1fs lr=%.6g tape=%d\n",(unsigned long long)(updates+done),sum/500,val,action_acc,best,now()-start,lr,nt);fflush(stdout);sum=0;if(val<best){best=val;if(save(bestpath,updates+done))perror("best checkpoint");else printf("  new best validation checkpoint: %s\n",bestpath);}if(save(ckpt,updates+done))perror("checkpoint");}
