@@ -121,11 +121,11 @@ int main(int argc,char**argv){const char*data="corpus-replacement.txt",*validati
  double best=evaluate(valid,vn);
  if(load(bestpath,&saved_updates)==0)best=evaluate(valid,vn);
  memcpy(P,keepP,sizeof P);memcpy(M,keepM,sizeof M);memcpy(S,keepS,sizeof S);opt_step=saved_step;
- double start=now(),sum=0;uint64_t done=0;while(done<steps&&(duration==0||now()-start<duration)){size_t pos=CTX+(size_t)(rnd()%(uint32_t)(tn-CTX-1));unsigned char x[CTX],mask[CTX]={0};memcpy(x,d+pos-CTX,CTX);int target;
+ double start=now(),sum=0;uint64_t done=0;while(done<steps&&(duration==0||now()-start<duration)){size_t pos=CTX+(size_t)(rnd()%(uint32_t)(tn-CTX-1));unsigned char x[CTX],mask[CTX]={0};memcpy(x,d+pos-CTX,CTX);int target,target_pos=CTX-1;
 #if A53_DIFFUSION
- for(int t=0;t<CTX;t++)mask[t]=(unsigned char)(uni()<.4f);int at=(int)(rnd()%CTX);mask[at]=1;target=x[at];
+ for(int t=0;t<CTX;t++)mask[t]=(unsigned char)(uni()<.4f);int at=(int)(rnd()%CTX);mask[at]=1;target=x[at];target_pos=at;
 #else
  target=d[pos];
 #endif
- nt=0;int loss=forward(x,A53_DIFFUSION?mask:NULL,A53_DIFFUSION,target,A53_DIFFUSION?at:CTX-1,NULL);double lv=tape[loss].v;backward(loss);opt_step++;float lr=.0007f*(float)(1.0/(1.0+.00002*(double)done));adam(opt_step,lr);sum+=lv;done++;if(done%500==0){double val=evaluate(valid,vn);printf("updates=%llu loss=%.4f val=%.4f best=%.4f elapsed=%.1fs lr=%.6g tape=%d\n",(unsigned long long)(updates+done),sum/500,val,best,now()-start,lr,nt);fflush(stdout);sum=0;if(val<best){best=val;if(save(bestpath,updates+done))perror("best checkpoint");else printf("  new best validation checkpoint: %s\n",bestpath);}if(save(ckpt,updates+done))perror("checkpoint");}}
+ nt=0;int loss=forward(x,A53_DIFFUSION?mask:NULL,A53_DIFFUSION,target,target_pos,NULL);double lv=tape[loss].v;backward(loss);opt_step++;float lr=.0007f*(float)(1.0/(1.0+.00002*(double)done));adam(opt_step,lr);sum+=lv;done++;if(done%500==0){double val=evaluate(valid,vn);printf("updates=%llu loss=%.4f val=%.4f best=%.4f elapsed=%.1fs lr=%.6g tape=%d\n",(unsigned long long)(updates+done),sum/500,val,best,now()-start,lr,nt);fflush(stdout);sum=0;if(val<best){best=val;if(save(bestpath,updates+done))perror("best checkpoint");else printf("  new best validation checkpoint: %s\n",bestpath);}if(save(ckpt,updates+done))perror("checkpoint");}}
  save(ckpt,updates+done);printf("finished updates=%llu checkpoint=%s elapsed=%.1fs\n",(unsigned long long)(updates+done),ckpt,now()-start);free(vd);free(d);return 0;}
