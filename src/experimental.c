@@ -91,6 +91,22 @@ static double train_diffusion(const unsigned char*x,float lr){
  opt_step++;adam(&E[0][0],&ge[0][0],&mE[0][0],&vE[0][0],(size_t)V*D,lr);adam(&W[0][0],&gw[0][0],&mW[0][0],&vW[0][0],(size_t)V*D,lr);adam(B,gb,mB,vB,V,lr);return loss;
 }
 static int read_data(const char*p,unsigned char**out,size_t*n){FILE*f=fopen(p,"rb");if(!f)return-1;if(fseek(f,0,SEEK_END)){fclose(f);return-1;}long z=ftell(f);if(z<CTX+2||fseek(f,0,SEEK_SET)){fclose(f);return-1;}*out=malloc((size_t)z);if(!*out){fclose(f);return-1;}*n=fread(*out,1,(size_t)z,f);fclose(f);return*n>=CTX+2?0:-1;}
+static double evaluate(const unsigned char*d,size_t n){
+ double total=0;const int samples=128;
+ for(int i=0;i<samples;i++){
+  size_t pos=(size_t)CTX+((size_t)i*(n-(size_t)CTX-1))/(size_t)samples;
+  unsigned char x[CTX];memcpy(x,d+pos-CTX,CTX);
+  float h[D],z[V],p[V];int target;
+#if A53_DIFFUSION
+  unsigned char mask[CTX];for(int t=0;t<CTX;t++)mask[t]=(unsigned char)(t%3==0);
+  int at=i%CTX;mask[at]=1;target=x[at];mean_encode(x,mask,h);
+#else
+  target=d[pos];attention_encode(x,h);
+#endif
+  output(h,z,p);total-=log((double)p[target]+1e-12);
+ }
+ return total/(double)samples;
+}
 static int infer_looped(const char*prompt,unsigned count){
  unsigned char ctx[CTX]={0};size_t n=strlen(prompt);if(n>CTX)n=CTX;memcpy(ctx+CTX-n,prompt+strlen(prompt)-n,n);
  for(unsigned s=0;s<count;s++){float h[D],z[V],p[V];attention_encode(ctx,h);output(h,z,p);float r=uni(),c=0;int pick=0;for(;pick<V-1;pick++){c+=p[pick];if(r<=c)break;}unsigned char ch=(unsigned char)pick;putchar(isprint(ch)||ch=='\n'||ch=='\t'?ch:'.');memmove(ctx,ctx+1,CTX-1);ctx[CTX-1]=ch;}putchar('\n');return 0;
@@ -127,7 +143,7 @@ int main(int argc,char**argv){
   size_t pos=(size_t)(rnd()%(uint32_t)(n-CTX-1))+CTX;
   unsigned char x[CTX];memcpy(x,d+pos-CTX,CTX);
   loss+=A53_DIFFUSION?train_diffusion(x,lr):train_looped(x,d[pos],lr);done++;
-  if(done%report==0){printf("updates=%llu loss=%.4f elapsed=%.1fs lr=%.5g\n",(unsigned long long)(updates+done),loss/(double)report,now()-start,lr);fflush(stdout);loss=0;if(save(ckpt,updates+done)){perror("checkpoint");break;}}
+  if(done%report==0){printf("updates=%llu loss=%.4f val=%.4f elapsed=%.1fs lr=%.5g\n",(unsigned long long)(updates+done),loss/(double)report,evaluate(d,n),now()-start,lr);fflush(stdout);loss=0;if(save(ckpt,updates+done)){perror("checkpoint");break;}}
  }
  if(save(ckpt,updates+done))perror("final checkpoint");
  printf("finished updates=%llu checkpoint=%s elapsed=%.1fs\n",(unsigned long long)(updates+done),ckpt,now()-start);free(d);return 0;
