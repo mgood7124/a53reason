@@ -60,6 +60,25 @@ BENCH_STEPS=50000 sh scripts/a53.sh bench
 
 A diagnostic pass checks files and prerequisites, not whether the model has learned useful language. The included `corpus-replacement.txt` is an approximately 20 KiB original starter corpus with varied technical explanations, dialogue, short narrative, and general prose. It is intended for exercising the training pipeline and diagnostics, not for producing coherent general text or a production model. Loss falling is evidence of fitting the corpus, not proof of generalization. The benchmark reports recurrent matrix-vector steps per second, not generated tokens per second.
 
+
+## Experimental CPU sequence-model prototypes
+
+Two separate experimental executables are available and do not share or overwrite RNN checkpoints:
+
+- `a53loop`: a small byte-window encoder that performs three shared-weight iterative dot-product-attention passes, followed by a trainable byte prediction head.
+- `a53diff`: a masked-byte denoising baseline trained to reconstruct a randomly masked byte from its surrounding 48-byte window.
+
+Build both with `make`. No-argument launchers start a default 20,000-update run using `corpus-replacement.txt`:
+
+```sh
+sh scripts/looped.sh
+sh scripts/diffusion.sh
+```
+
+Both support `train`, `resume`, `infer`, and `bench`; for example, `DURATION=30m sh scripts/looped.sh`, `UPDATES=50000 sh scripts/diffusion.sh resume`, or `PROMPT="A short explanation:" sh scripts/looped.sh infer`. Checkpoints are `looped.a53x` and `diffusion.a53x`; set `DATA`, `CHECKPOINT`, `UPDATES`, or `DURATION` to override defaults. These prototypes are CPU-only and intentionally small.
+
+**Important research limitation:** these are lightweight baselines, not a full Transformer or a production text-diffusion model. The attention prototype uses frozen random byte embeddings and a trainable output head; the denoiser is a single masked-byte reconstruction pass, not iterative diffusion sampling. They are useful for testing the training/data/runtime path and comparing CPU costs, but should not be expected to produce coherent sentences. They do not load RNN checkpoints. A full trainable Q/K/V + feed-forward looped Transformer and iterative diffusion sampler remain future work.
+
 ## Model format
 
 See [docs/FORMAT.md](docs/FORMAT.md). Matrices are row-major signed int8 with one float scale per matrix.
