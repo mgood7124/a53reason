@@ -51,7 +51,7 @@ static int json_string(const char *json,const char *key,char *out,size_t cap){
     if(*p!='"')return -1;out[n]=0;return 0;
 }
 static int safe_path(const char *p){
-    if(!p||!*p||*p=='/'||strchr(p,'\\'))return 0;
+    if(!p||!*p||*p=='/'||strchr(p,'/')||strchr(p,'\\\\'))return 0;
     const char *q=p;
     while(*q){while(*q=='/')q++;const char *s=q;while(*q&&*q!='/')q++;if(q-s==2&&s[0]=='.'&&s[1]=='.')return 0;}
     return 1;
@@ -75,7 +75,7 @@ static int execute_tool(const char *json,const char *workspace,char *out,size_t 
         FILE *f=fopen(full,"rb");if(!f){snprintf(out,cap,"tool error: cannot open file (%s)",strerror(errno));return -1;}
         size_t n=fread(out,1,cap-1,f);int failed=ferror(f);fclose(f);out[n]=0;
         if(failed){snprintf(out,cap,"tool error: read failed");return -1;}
-        if(n==cap-1)snprintf(out+n-1,cap-n+1,"\n[truncated]");
+        if(n==cap-1){const char *mark="\\n[truncated]";size_t z=strlen(mark);if(z<cap)memcpy(out+cap-1-z,mark,z+1);}
         return 0;
     }
     snprintf(out,cap,"tool error: unknown tool '%s'. Available: calculator, clock, read_file",name);return -1;
