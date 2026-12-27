@@ -10,8 +10,8 @@ DATA=${DATA:-corpus-replacement.txt}
 UPDATES=${UPDATES:-20000}
 DURATION=${DURATION:-0}
 PROMPT=${PROMPT:-"The model"}
-LOOP_CKPT=${LOOP_CHECKPOINT:-looped.a53x}
-DIFF_CKPT=${DIFFUSION_CHECKPOINT:-diffusion.a53x}
+LOOP_CKPT=${LOOP_CHECKPOINT:-looped-v3.a53x}
+DIFF_CKPT=${DIFFUSION_CHECKPOINT:-diffusion-v3.a53x}
 
 usage() {
   cat <<'EOF'
