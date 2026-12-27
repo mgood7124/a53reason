@@ -18,7 +18,7 @@ Assistant: FINAL: (18 + 6) divided by 3 is 8.
 
 User: What time is it?
 Assistant: TOOL {"name":"clock"}
-Observation: 2026-12-27 14:00:00 +1000
+Observation: [current local date and time returned by clock]
 Assistant: FINAL: The local clock reports the time shown in the tool observation.
 
 User: Read the project README and summarize its purpose.
