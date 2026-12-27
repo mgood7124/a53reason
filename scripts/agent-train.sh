@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
-BASE_DATA=${BASE_DATA:-corpus-replacement.txt}
+BASE_DATA=${BASE_DATA:-${DATA:-corpus-replacement.txt}}
 TOOLS_DATA=${TOOLS_DATA:-data/agent/tool-use.txt}
 CHECKPOINT=${CHECKPOINT:-agent-v1.a53x}
 REPLAY=${REPLAY:-agent-trajectories.txt}
