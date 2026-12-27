@@ -37,7 +37,7 @@
 #define WD .0001f
 
 typedef struct { float v,g,da,db; int a,b,pid; } Node;
-static Node tape[MAXN]; static int nt;
+static Node tape[MAXN]; static int nt; static int verbose_mode;
 static float P[NP], G[NP], M[NP], S[NP];
 static float keepP[NP],keepM[NP],keepS[NP];
 static uint32_t rng=0xA53A91u; static uint64_t opt_step; static float temperature=.85f; static int top_k=32;
@@ -269,6 +269,7 @@ static int agent_run(const char*prompt,const char*workspace,const char*memory,co
   float action_prob[ACTIONS];int selected=predict_action(policy,action_prob);int generated=-1;char generated_name[64];if(!json_string(request,"name",generated_name,sizeof generated_name))generated=action_index(generated_name);
   if(selected!=generated&&action_prob[selected]>=.55f){char fixed[GG];if(!canonical_action(selected,request,fixed,sizeof fixed))snprintf(request,sizeof request,"%s",fixed);}
   int rc=execute_tool(request,workspace,memory,obs,2048);
+  if(verbose_mode)fprintf(stderr,"[tool %u] %s => %s\\n",turn+1,request,obs);
   (void)log_trajectory(replay,prompt,request,obs,rc==0);
   if(add_context(ctx,CC,&used,gen)||add_context(ctx,CC,&used,"\nObservation: ")||add_context(ctx,CC,&used,obs)||add_context(ctx,CC,&used,"\nAssistant: ")){fprintf(stderr,"agent context limit reached\n");break;}
  }
@@ -290,7 +291,7 @@ static int self_test(void){
  puts("agent self-test: all deterministic tool, schema, memory and path tests passed");return 0;
 }
 static int benchmark(unsigned steps){
- unsigned char x[CTX]={0};float p[V],a[ACTIONS];for(unsigned i=0;i<CTX;i++)x[i]=(unsigned char)('a'+i%26);
+ layout();init();unsigned char x[CTX]={0};float p[V],a[ACTIONS];for(unsigned i=0;i<CTX;i++)x[i]=(unsigned char)('a'+i%26);
  double start=now();for(unsigned i=0;i<steps;i++){nt=0;(void)forward(x,NULL,0,0,CTX-1,p,a,-1,1.0f);}
  double elapsed=now()-start;printf("looped-transformer forward passes=%u elapsed=%.3fs rate=%.2f passes/s action_head=%d\n",steps,elapsed,elapsed>0?(double)steps/elapsed:0,ACTIONS);return 0;
 }
@@ -306,13 +307,14 @@ int main(int argc,char**argv){
   else if(!strcmp(argv[i],"--workspace")&&i+1<argc)workspace=argv[++i];
   else if(!strcmp(argv[i],"--memory")&&i+1<argc)memory=argv[++i];
   else if(!strcmp(argv[i],"--replay")&&i+1<argc)replay=argv[++i];
+  else if(!strcmp(argv[i],"--verbose"))verbose_mode=1;
   else if(!strcmp(argv[i],"--steps")&&i+1<argc){char*e=NULL;steps=strtoull(argv[++i],&e,10);if(!e||*e||!steps)return 2;}
   else if(!strcmp(argv[i],"--duration")&&i+1<argc){duration=duration_value(argv[++i]);if(duration<0)return 2;}
   else if(!strcmp(argv[i],"--temperature")&&i+1<argc){temperature=strtof(argv[++i],NULL);if(temperature<=0||temperature>5)return 2;}
   else if(!strcmp(argv[i],"--top-k")&&i+1<argc){top_k=atoi(argv[++i]);if(top_k<1||top_k>V)return 2;}
   else if(!strcmp(argv[i],"--tokens")&&i+1<argc){tokens=(unsigned)strtoul(argv[++i],NULL,10);if(!tokens||tokens>2048)return 2;}
   else if(!strcmp(argv[i],"--max-turns")&&i+1<argc){max_turns=(unsigned)strtoul(argv[++i],NULL,10);if(!max_turns||max_turns>16)return 2;}
-  else if(!strcmp(argv[i],"--help")){puts("a53reason {train|resume|infer|agent|self-test|bench} [--data FILE] [--checkpoint FILE] [--steps N] [--duration 30m] [--prompt TEXT] [--tokens N] [--max-turns N] [--workspace DIR] [--memory FILE] [--replay FILE]");return 0;}
+  else if(!strcmp(argv[i],"--help")){puts("a53reason {train|resume|infer|agent|self-test|bench} [--data FILE] [--checkpoint FILE] [--steps N] [--duration 30m] [--prompt TEXT] [--tokens N] [--max-turns N] [--workspace DIR] [--memory FILE] [--replay FILE] [--verbose]");return 0;}
   else return 2;
  }
  if(!strcmp(mode,"self-test"))return self_test();
