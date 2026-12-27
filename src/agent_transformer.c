@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <ctype.h>
+/* Primary agent backend: shared-weight looped Transformer plus reward-trained tool head. */
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
