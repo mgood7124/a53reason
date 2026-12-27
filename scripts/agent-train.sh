@@ -10,7 +10,7 @@ TOOLS_DATA=${TOOLS_DATA:-data/agent/tool-use.txt}
 TMP_DATA=$(mktemp "${TMPDIR:-/tmp}/a53-agent-corpus.XXXXXX")
 trap 'rm -f "$TMP_DATA"' EXIT HUP INT TERM
 # Two copies modestly upweight tool traces without discarding general language data.
-cat "$BASE_DATA" "$TOOLS_DATA" "$TOOLS_DATA" > "$TMP_DATA"
+cat "$TOOLS_DATA" "$TOOLS_DATA" "$BASE_DATA" > "$TMP_DATA"
 make a53train
 ./a53train --data "$TMP_DATA" --hidden "${HIDDEN:-64}" --auto-seq \
   --optimizer "${OPTIMIZER:-adamw}" --duration "${DURATION:-30m}" \
