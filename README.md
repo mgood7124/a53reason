@@ -87,6 +87,12 @@ Use `sh scripts/experimental.sh --help` for modes and overrides. For example, `U
 
 Both support `train`, `resume`, `infer`, and `bench`; for example, `DURATION=30m sh scripts/looped.sh`, `UPDATES=50000 sh scripts/diffusion.sh resume`, or `PROMPT="A short explanation:" sh scripts/looped.sh infer`. Checkpoints are `looped.a53x` and `diffusion.a53x`; set `DATA`, `CHECKPOINT`, `UPDATES`, or `DURATION` to override defaults. Training reserves the final 10% of the corpus for validation, so provide at least 500 bytes. These are compact byte-level experiments, not production-scale language models or full-size Transformer/diffusion architectures. Validation loss measures performance on the held-out corpus tail; it does not guarantee general sentence quality.
 
+## Experimental CPU architecture v3
+
+The experimental launchers now build the v3 backend: a byte-level shared-iteration network with trainable Q/K/V and output projections, learned position embeddings, residual connections, layer normalization, and a tanh feed-forward sublayer. The looped predictor attends over the preceding context; the denoiser attends bidirectionally over visible bytes while learning to reconstruct randomly masked bytes. It uses C11 and CPU AdamW with global gradient clipping and a decaying learning rate. Context is 128 bytes, hidden width 16, feed-forward width 32, and three shared-weight refinement passes. The implementation uses reverse-mode scalar autodiff; memory use is higher than the original small prototype and training speed should be measured on-device.
+
+V3 checkpoints are `looped-v3.a53x` and `diffusion-v3.a53x`; they do not overwrite A53X2 checkpoints. Existing v2 executables are rebuilt from the v3 source by `make a53loop a53diff`. The unified `sh scripts/experimental.sh` workflow trains both and runs samples. V3 remains a small byte-level research model, not a production Transformer or evidence of sentence-level capability. Evaluate held-out loss and manually inspect generated text.
+
 ## Model format
 
 See [docs/FORMAT.md](docs/FORMAT.md). Matrices are row-major signed int8 with one float scale per matrix.
