@@ -1,6 +1,6 @@
 # A53Reason looped Transformer checkpoint format
 
-The primary agent checkpoint uses the versioned A53X4 format. The looped masked-byte denoiser uses A53D6. Both are native training checkpoints, not the legacy A53RNN inference format.
+The primary agent checkpoint uses the versioned A53X4 format. The independent masked-byte denoiser still uses its older A53D5 format and does not include the new action head. Both are native training checkpoints, not the legacy A53RNN inference format.
 
 Each checkpoint contains:
 - 8-byte magic (A53X4 or A53D6, NUL padded)
