@@ -1,7 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "a53r.h"
 #include <ctype.h>
-#include <errno.h>
+#include <errno.h>\n#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,7 +72,7 @@ static int execute_tool(const char *json,const char *workspace,char *out,size_t 
     if(!strcmp(name,"read_file")){
         if(json_string(json,"path",arg,sizeof arg)||!safe_path(arg)){snprintf(out,cap,"tool error: read_file requires a relative path without '..'");return -1;}
         char full[2048];if(snprintf(full,sizeof full,"%s/%s",workspace,arg)>=(int)sizeof full){snprintf(out,cap,"tool error: path too long");return -1;}
-        FILE *f=fopen(full,"rb");if(!f){snprintf(out,cap,"tool error: cannot open file (%s)",strerror(errno));return -1;}
+         int fd=open(full,O_RDONLY|O_NOFOLLOW);if(fd<0){snprintf(out,cap,"tool error: cannot open file (%s)",strerror(errno));return -1;}\n        FILE *f=fdopen(fd,"rb");if(!f){close(fd);snprintf(out,cap,"tool error: cannot read file");return -1;}
         size_t n=fread(out,1,cap-1,f);int failed=ferror(f);fclose(f);out[n]=0;
         if(failed){snprintf(out,cap,"tool error: read failed");return -1;}
         if(n==cap-1){const char *mark="\\n[truncated]";size_t z=strlen(mark);if(z<cap)memcpy(out+cap-1-z,mark,z+1);}
