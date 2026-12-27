@@ -29,6 +29,27 @@ while [ "$i" -le 440 ]; do
   emit "$VALID" "$a" "$b" "$op"
   i=$((i + 1))
 done
+cat >> "$VALID" <<'EOF'
+User: What time is it? Use the clock tool.
+Assistant: TOOL {"name":"clock"}
+Observation: [current local time returned by clock]
+Assistant: FINAL: The clock returned the current local time.
+
+User: Read README.md and tell me the project name.
+Assistant: TOOL {"name":"read_file","path":"README.md"}
+Observation: # A53Reason
+Assistant: FINAL: The project name is A53Reason.
+
+User: Remember that the validation task prefers short explanations.
+Assistant: TOOL {"name":"remember","value":"The validation task prefers short explanations."}
+Observation: memory stored
+Assistant: FINAL: I saved that memory.
+
+User: Search memory for validation task preferences.
+Assistant: TOOL {"name":"memory_search","query":"validation task preferences"}
+Observation: The validation task prefers short explanations.
+Assistant: FINAL: The saved preference is short explanations.
+EOF
 cat >> "$TRAIN" <<'EOF'
 User: What time is it? Use the clock tool.
 Assistant: TOOL {"name":"clock"}
