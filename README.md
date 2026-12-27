@@ -124,3 +124,15 @@ sh scripts/clean-artifacts.sh --yes
 ```
 
 The script scans only the repository root and removes generated `*.log`, `*.ckpt`, and `*.a53r` files. It does not remove source files, corpora, the `.goal` configuration, or training binaries. Stop training before cleanup; deleting a checkpoint while the trainer is running can interfere with saving or recovery.
+
+
+## Local agent and tool calling
+
+A constrained experimental agent loop is available on top of the A53R byte model. Build and train its tool-use behavior with:
+
+```sh
+sh scripts/agent-train.sh
+sh scripts/agent.sh "What is 19 * 23?"
+```
+
+The runtime supports calculator, local clock, and read-only workspace-root file tools. It uses a TOOL/observation/FINAL protocol and intentionally does not expose arbitrary shell, network, or file-write access. See [docs/AGENT.md](docs/AGENT.md) for protocol, training guidance, limitations, and evaluation targets. The small starter demonstrations are not sufficient to create a reliable general-purpose agent; use a larger mixed corpus and evaluate held-out tool tasks.
