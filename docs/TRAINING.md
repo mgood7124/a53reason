@@ -10,8 +10,8 @@ pkg install clang make ncurses git
 Train a byte-level tanh RNN:
 
 ```sh
-./a53train --data corpus.txt --hidden 32 --seq 16 \
-  --checkpoint a53reason.ckpt --save-every 500 --output model.a53r
+./a53train --data corpus.txt --hidden 64 --seq 32 --optimizer adamw --duration 30m \
+  --checkpoint a53reason.ckpt --save-every 1000 --output model.a53r
 ```
 
 The trainer writes an atomic float32 recovery checkpoint periodically and on exit. The quantized A53R inference model is exported on exit; press `e` to export at any time. Press `s` to save a checkpoint immediately. Resume with the same hidden size:
