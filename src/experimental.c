@@ -136,8 +136,8 @@ int main(int argc,char**argv){
   else if(!strcmp(argv[i],"--help")){puts("train|resume|infer|bench [--data FILE] [--checkpoint FILE] [--steps N] [--duration SECONDS] [--prompt TEXT]");return 0;}else return 2;
  }
  init();if(load(ckpt,&updates)){
-  updates=0;if(mode==2){fprintf(stderr,"cannot load compatible A53X2 checkpoint %s; train this model first\\n",ckpt);return 1;}
-  FILE*old=fopen(ckpt,"rb");if(old){fclose(old);char backup[1024];int z=snprintf(backup,sizeof backup,"%s.v1.bak",ckpt);if(z>0&&(size_t)z<sizeof backup&&rename(ckpt,backup)==0)fprintf(stderr,"incompatible old checkpoint preserved as %s; starting fresh\\n",backup);else fprintf(stderr,"warning: incompatible checkpoint; starting fresh without backup\\n");}
+  updates=0;if(mode==2){fprintf(stderr,"cannot load compatible A53X2 checkpoint %s; train this model first\n",ckpt);return 1;}
+  FILE*old=fopen(ckpt,"rb");if(old){fclose(old);char backup[1024];int z=snprintf(backup,sizeof backup,"%s.v1.bak",ckpt);if(z>0&&(size_t)z<sizeof backup&&rename(ckpt,backup)==0)fprintf(stderr,"incompatible old checkpoint preserved as %s; starting fresh\n",backup);else fprintf(stderr,"warning: incompatible checkpoint; starting fresh without backup\n");}
  }
  if(mode==2)return A53_DIFFUSION?infer_diffusion(prompt,120):infer_looped(prompt,120);
  unsigned char*d;size_t n;if(read_data(data,&d,&n)){fprintf(stderr,"cannot read corpus %s (need >49 bytes)\n",data);return 1;}
