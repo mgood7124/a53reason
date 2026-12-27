@@ -2,36 +2,7 @@ name: Transformer agent build
 on:
   push:
     branches: [main]
-    paths:
-      - 'src/agent_transformer.c'
-      - 'src/experimental_v3.c'
-      - 'Makefile'
-      - 'scripts/agent*.sh'
-      - 'scripts/a53.sh'
-      - 'scripts/doctor.sh'
-      - 'scripts/bench-transformer.sh'
-      - 'README.md'
-      - 'docs/TRAINING.md'
-      - 'docs/FORMAT.md'
-      - '.gitignore'
-      - 'scripts/generate-agent-data.sh'
-      - 'scripts/test-agent.sh'
-      - 'scripts/eval-agent.sh'
-      - 'data/agent/**'
-      - 'docs/AGENT.md'
-      - '.github/workflows/agent-transformer.yml'
   pull_request:
-    paths:
-      - 'src/agent_transformer.c'
-      - 'src/experimental_v3.c'
-      - 'Makefile'
-      - 'scripts/agent*.sh'
-      - 'scripts/generate-agent-data.sh'
-      - 'scripts/test-agent.sh'
-      - 'scripts/eval-agent.sh'
-      - 'data/agent/**'
-      - 'docs/AGENT.md'
-      - '.github/workflows/agent-transformer.yml'
 jobs:
   build:
     runs-on: ubuntu-latest
