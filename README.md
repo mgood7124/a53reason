@@ -70,7 +70,7 @@ Tool calls are schema-checked and bounded. The runtime does not expose arbitrary
 
 The action head is a trainable five-class classifier over the final Transformer representation. It is supervised at tool-call boundaries and can override a generated tool name when sufficiently confident. JSON arguments are still validated by the runtime.
 
-Every tool execution is recorded in agent-trajectories.txt with reward 1 for successful execution and 0 for errors. The training helper replays successful trajectories twice and excludes failed trajectories. The action head receives an offline REINFORCE-style policy-gradient update from tool rewards with a fixed 0.5 baseline. This is not full online RL or PPO over the complete language policy.
+Every tool execution is recorded in agent-trajectories.txt with reward 1 for successful execution and 0 for errors. The trainer includes both successful and failed trajectories, replays successes twice more, and uses their reward labels to update the action head. The action head receives an offline REINFORCE-style policy-gradient update from tool rewards with a fixed 0.5 baseline. This is not full online RL or PPO over the complete language policy.
 
 Generate reproducible synthetic traces:
 
@@ -104,7 +104,7 @@ They are research comparisons; the primary agent uses the new A53X4 Transformer/
 
 ## Scope and limitations
 
-This is a small byte-level research model, not a competitive general-purpose assistant. The tiny architecture and limited corpus constrain language quality and tool reliability. Tool demonstrations and synthetic arithmetic traces teach protocol behavior but do not guarantee broad competence. Use a substantial clean corpus, held-out tasks and manual review. The replay mechanism is offline reward-weighted supervised fine-tuning, not full reinforcement learning.
+This is a small byte-level research model, not a competitive general-purpose assistant. The tiny architecture and limited corpus constrain language quality and tool reliability. Tool demonstrations and synthetic arithmetic traces teach protocol behavior but do not guarantee broad competence. Use a substantial clean corpus, held-out tasks and manual review. The action head receives offline REINFORCE-style policy-gradient updates from execution rewards; this is not full online RL over the language policy.
 
 ## License
 
