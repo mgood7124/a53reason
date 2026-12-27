@@ -7,7 +7,7 @@ A53Reason includes an experimental local agent loop around the existing A53R byt
 Build with `make` (the ordinary build includes the agent runtime). First train/export a model using the existing trainer:
 
 ```sh
-sh scripts/a53.sh train
+sh scripts/agent-train.sh
 sh scripts/agent.sh "What is 19 * 23?"
 ```
 
