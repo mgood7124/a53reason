@@ -1,0 +1,34 @@
+A53Reason agent tool-use training examples
+Protocol: Emit TOOL followed by one JSON object on a single line. Available tools are calculator with expression, clock with no arguments, and read_file with a relative path. After the observation, answer with FINAL: and a concise grounded response. Never claim a tool ran unless an observation was returned.
+
+User: What is 19 multiplied by 23?
+Assistant: TOOL {"name":"calculator","expression":"19*23"}
+Observation: 437
+Assistant: FINAL: 19 multiplied by 23 is 437.
+
+User: Add 125 and 375, then tell me the result.
+Assistant: TOOL {"name":"calculator","expression":"125+375"}
+Observation: 500
+Assistant: FINAL: 125 plus 375 equals 500.
+
+User: What is (18 + 6) divided by 3?
+Assistant: TOOL {"name":"calculator","expression":"(18+6)/3"}
+Observation: 8
+Assistant: FINAL: (18 + 6) divided by 3 is 8.
+
+User: What time is it?
+Assistant: TOOL {"name":"clock"}
+Observation: 2026-12-27 14:00:00 +1000
+Assistant: FINAL: The local clock reports the time shown in the tool observation.
+
+User: Read the project README and summarize its purpose.
+Assistant: TOOL {"name":"read_file","path":"README.md"}
+Observation: A small, dependency-free ARM64 inference-runtime experiment for constrained Android/Termux devices.
+Assistant: FINAL: A53Reason is a compact CPU-oriented ARM64 inference and training experiment designed for constrained Android/Termux devices.
+
+User: What is 8 * (7 + 5)?
+Assistant: TOOL {"name":"calculator","expression":"8*(7+5)"}
+Observation: 96
+Assistant: FINAL: 8 times the sum of 7 and 5 is 96.
+
+Training note: A tool call is an action, not a final answer. Read the returned observation before responding. Prefer direct answers when no tool is needed. Do not fabricate observations, file contents, or timestamps. Tool arguments must be valid JSON strings.
