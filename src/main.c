@@ -8,7 +8,8 @@ static void usage(const char *p) {
            "Usage:\n"
            "  %s --bench [--hidden N] [--steps N]\n"
            "  %s --make-demo FILE [--hidden N]\n"
-           "  %s --model FILE --prompt TEXT [--tokens N] [--temperature F] [--raw|--hex]\n",p,p,p);
+           "  %s --model FILE --prompt TEXT [--tokens N] [--temperature F] [--raw|--hex]\\n"
+           "  %s --model FILE --agent PROMPT [--tokens N] [--max-turns N] [--workspace DIR] [--verbose]\\n",p,p,p,p);
 }
 static void print_escaped(const unsigned char *p, size_t n) {
     for(size_t i=0;i<n;i++) {
