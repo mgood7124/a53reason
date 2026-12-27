@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'src/experimental_v3.c'\n      - 'src/agent.c'\n      - 'src/main.c'\n      - 'include/a53r.h'\n      - 'scripts/agent.sh'\n      - 'scripts/agent-train.sh'\n      - 'scripts/test-agent.sh'\n      - 'data/agent/**'\n      - 'docs/AGENT.md'
+      - 'src/experimental_v3.c'
       - 'Makefile'
       - 'scripts/experimental.sh'
       - 'scripts/looped.sh'
