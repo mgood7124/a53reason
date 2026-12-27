@@ -12,7 +12,7 @@ The build has no BLAS, CUDA, PyTorch, llama.cpp, or external inference dependenc
 
     sh scripts/agent-train.sh
 
-The trainer combines the general corpus, hand-written tool traces, deterministic synthetic arithmetic trajectories, and successful replay trajectories. It holds out a separately generated synthetic validation set. The action head receives an auxiliary classification loss at tool-call boundaries; those positions are oversampled to address their rarity in byte streams.
+The trainer combines the general corpus, hand-written tool traces, deterministic synthetic arithmetic trajectories, and reward-labeled replay trajectories. It holds out a separately generated synthetic validation set. The action head receives an offline REINFORCE-style policy-gradient loss at tool-call boundaries, using a fixed 0.5 reward baseline; those positions are oversampled to address their rarity in byte streams.
 
 Tune the run with UPDATES=50000 DURATION=1h CHECKPOINT=agent-v1.a53x sh scripts/agent-train.sh.
 
@@ -50,7 +50,7 @@ The only tools are arithmetic, local clock, read-only workspace-root file access
 
 ## Reward-weighted replay
 
-Successful trajectories are replayed twice by the training script; failed trajectories are excluded. This is reward-weighted offline behavioral fine-tuning, not PPO or an online policy-gradient algorithm. It provides a safe feedback loop without letting a model directly modify its own parameters at inference time. Review the replay log before training because prompts and observations may contain private workspace content.
+Successful and failed trajectories are included with reward labels. The action head receives a one-step REINFORCE-style update using a fixed 0.5 baseline; successful trajectories are replayed twice more. This is offline policy-gradient learning for tool selection, not PPO or full online reinforcement learning of the language policy. The model never updates its own parameters during inference. Review the replay log before training because prompts and observations may contain private workspace content.
 
 ## Evaluation
 
@@ -66,4 +66,4 @@ The benchmark reports successful tool executions divided by attempted tasks. Als
 
 ## Limitations
 
-The current Transformer is deliberately tiny (byte vocabulary, width 16, context 128, three shared passes). It is a research prototype for constrained CPU devices, not a competitive general-purpose language model. The action head is trained only on examples present in the corpus; add diverse, accurate tool traces and keep a held-out task set. Reward replay is offline weighted supervised learning, not full reinforcement learning. The model must not be granted tools beyond the runtime's explicit allowlist.
+The current Transformer is deliberately tiny (byte vocabulary, width 16, context 128, three shared passes). It is a research prototype for constrained CPU devices, not a competitive general-purpose language model. The action head is trained only on examples present in the corpus; add diverse, accurate tool traces and keep a held-out task set. Reward replay applies offline policy-gradient updates to the action head; it is not full online reinforcement learning of the complete language policy. The model must not be granted tools beyond the runtime's explicit allowlist.
