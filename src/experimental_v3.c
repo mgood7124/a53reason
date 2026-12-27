@@ -63,11 +63,11 @@ static void block(int*h,const int*k,const int*v,int n,int *out){
  for(int j=0;j<D;j++){int a=lin(ff,1,FF,offW2,j);z[j]=add(out[j],add(a,par(offB2+j)));}
  norm(z,out);
 }
-static int forward(const unsigned char*x,const unsigned char*mask,int diffusion,int target,float *outp){
+static int forward(const unsigned char*x,const unsigned char*mask,int diffusion,int target,int target_pos,float *outp){
  int emb[CTX][D],h[D],keys[CTX*D],kall[CTX*D],vall[CTX*D],n=0;
  for(int t=0;t<CTX;t++)if(!mask||!mask[t]){for(int j=0;j<D;j++){int id=par(offE+(int)x[t]*D+j);emb[t][j]=add(id,par(offPos+t*D+j));keys[n*D+j]=emb[t][j];}n++;}
  if(n==0){for(int j=0;j<D;j++)keys[j]=par(offE+(int)x[CTX-1]*D+j);n=1;}
- if(diffusion){for(int j=0;j<D;j++){h[j]=con(0);for(int t=0;t<CTX;t++)if(!mask||!mask[t])h[j]=add(h[j],emb[t][j]);h[j]=scale(h[j],1.0f/(float)n);}}
+ if(diffusion){for(int j=0;j<D;j++){h[j]=con(0);for(int t=0;t<CTX;t++)if(!mask||!mask[t])h[j]=add(h[j],emb[t][j]);h[j]=add(scale(h[j],1.0f/(float)n),par(offPos+target_pos*D+j));}}
  else for(int j=0;j<D;j++)h[j]=emb[CTX-1][j];
  for(int t=0;t<n;t++)for(int j=0;j<D;j++){kall[t*D+j]=lin(keys+t*D,1,D,offK,j);vall[t*D+j]=lin(keys+t*D,1,D,offV,j);}
  for(int l=0;l<LOOPS;l++){int out[D];block(h,kall,vall,n,out);memcpy(h,out,sizeof h);}
@@ -89,7 +89,7 @@ static double evaluate(const unsigned char*d,size_t n){double total=0;for(int i=
 #else
  target=d[pos];
 #endif
- nt=0;int loss=forward(x,A53_DIFFUSION?mask:NULL,A53_DIFFUSION,target,NULL);total+=tape[loss].v;}return total/64.0;}
+ nt=0;int loss=forward(x,A53_DIFFUSION?mask:NULL,A53_DIFFUSION,target,A53_DIFFUSION?(i%CTX):CTX-1,NULL);total+=tape[loss].v;}return total/64.0;}
 static int sample(const float*p,const unsigned char*history,int hn){float q[V],chosen[V];int ids[V],k=top_k;if(k<1)k=1;if(k>V)k=V;float temp=temperature<.05f?.05f:temperature;for(int i=0;i<V;i++){float z=fmaxf(p[i],1e-12f);if(history)for(int j=hn-1;j>=0&&j>=hn-32;j--)if(history[j]==(unsigned char)i){z/=1.15f;break;}q[i]=powf(z,1.0f/temp);}float total=0;for(int a=0;a<k;a++){int best=-1;for(int i=0;i<V;i++)if(q[i]>0&&(best<0||q[i]>q[best]))best=i;if(best<0)break;ids[a]=best;chosen[a]=q[best];total+=chosen[a];q[best]=0;}if(total<=0)return ids[0];float r=uni()*total;for(int a=0;a<k;a++){int id=ids[a];r-=chosen[a];if(r<=0)return id;}return ids[0];}
 static void infer(const char*prompt,int diffusion){
  unsigned char x[CTX]={0},mask[CTX]={0};size_t n=strlen(prompt);if(n>CTX)n=CTX;
@@ -98,14 +98,14 @@ static void infer(const char*prompt,int diffusion){
   for(int step=0;step<120;step++){
    int at=-1;for(int i=0;i<CTX;i++)if(mask[i]){at=i;break;}
    if(at<0){memmove(x,x+1,CTX-1);memmove(mask,mask+1,CTX-1);x[CTX-1]=0;mask[CTX-1]=1;at=CTX-1;}
-   nt=0;float p[V];(void)forward(x,mask,1,0,p);int pick=sample(p,x+CTX-32,32);
+   nt=0;float p[V];(void)forward(x,mask,1,0,at,p);int pick=sample(p,x+CTX-32,32);
    x[at]=(unsigned char)pick;mask[at]=0;
    putchar(isprint((unsigned char)pick)||pick==' '||pick=='\n'?pick:'.');
   }
  }else{
   memcpy(x+CTX-n,prompt+strlen(prompt)-n,n);
   for(int step=0;step<120;step++){
-   nt=0;float p[V];(void)forward(x,NULL,0,0,p);int pick=sample(p,x+CTX-32,32);
+   nt=0;float p[V];(void)forward(x,NULL,0,0,CTX-1,p);int pick=sample(p,x+CTX-32,32);
    putchar(isprint((unsigned char)pick)||pick==' '||pick=='\n'?pick:'.');
    memmove(x,x+1,CTX-1);x[CTX-1]=(unsigned char)pick;
   }
@@ -127,5 +127,5 @@ int main(int argc,char**argv){const char*data="corpus-replacement.txt",*validati
 #else
  target=d[pos];
 #endif
- nt=0;int loss=forward(x,A53_DIFFUSION?mask:NULL,A53_DIFFUSION,target,NULL);double lv=tape[loss].v;backward(loss);opt_step++;float lr=.0007f*(float)(1.0/(1.0+.00002*(double)done));adam(opt_step,lr);sum+=lv;done++;if(done%500==0){double val=evaluate(valid,vn);printf("updates=%llu loss=%.4f val=%.4f best=%.4f elapsed=%.1fs lr=%.6g tape=%d\n",(unsigned long long)(updates+done),sum/500,val,best,now()-start,lr,nt);fflush(stdout);sum=0;if(val<best){best=val;if(save(bestpath,updates+done))perror("best checkpoint");else printf("  new best validation checkpoint: %s\n",bestpath);}if(save(ckpt,updates+done))perror("checkpoint");}}
+ nt=0;int loss=forward(x,A53_DIFFUSION?mask:NULL,A53_DIFFUSION,target,A53_DIFFUSION?at:CTX-1,NULL);double lv=tape[loss].v;backward(loss);opt_step++;float lr=.0007f*(float)(1.0/(1.0+.00002*(double)done));adam(opt_step,lr);sum+=lv;done++;if(done%500==0){double val=evaluate(valid,vn);printf("updates=%llu loss=%.4f val=%.4f best=%.4f elapsed=%.1fs lr=%.6g tape=%d\n",(unsigned long long)(updates+done),sum/500,val,best,now()-start,lr,nt);fflush(stdout);sum=0;if(val<best){best=val;if(save(bestpath,updates+done))perror("best checkpoint");else printf("  new best validation checkpoint: %s\n",bestpath);}if(save(ckpt,updates+done))perror("checkpoint");}}
  save(ckpt,updates+done);printf("finished updates=%llu checkpoint=%s elapsed=%.1fs\n",(unsigned long long)(updates+done),ckpt,now()-start);free(vd);free(d);return 0;}
