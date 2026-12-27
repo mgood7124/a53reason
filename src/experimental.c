@@ -82,7 +82,7 @@ static double train_looped(const unsigned char*x,int target,float lr){
 }
 static double train_diffusion(const unsigned char*x,float lr){
  unsigned char mask[CTX];for(int i=0;i<CTX;i++)mask[i]=(unsigned char)(uni()<.45f);
- int at=(int)(rnd()%CTX);mask[at]=1;target=x[at];
+ int at=(int)(rnd()%CTX);mask[at]=1;int target=x[at];
  float h[D],z[V],p[V],g[V],ge[V][D]={{0}},gw[V][D],gb[V],dh[D]={0};
  mean_encode(x,mask,h);output(h,z,p);double loss=-log((double)p[target]+1e-12);
  for(int v=0;v<V;v++){g[v]=p[v]-(v==target?1.0f:0.0f);gb[v]=g[v];for(int j=0;j<D;j++){gw[v][j]=g[v]*h[j];dh[j]+=W[v][j]*g[v];}}
@@ -113,7 +113,7 @@ static int infer_looped(const char*prompt,unsigned count){
 }
 static int infer_diffusion(const char*prompt,unsigned count){
  unsigned char ctx[CTX]={0},mask[CTX];size_t n=strlen(prompt);if(n>CTX)n=CTX;
- memcpy(ctx,prompt,n);for(int i=0;i<CTX;i++)mask[i]=(unsigned char)(i>=(int)n);
+ memcpy(ctx,prompt+strlen(prompt)-n,n);for(int i=0;i<CTX;i++)mask[i]=(unsigned char)(i>=(int)n);
  unsigned produced=0;
  while(produced<count){
   int at=-1;for(int i=0;i<CTX;i++)if(mask[i]){at=i;break;}
