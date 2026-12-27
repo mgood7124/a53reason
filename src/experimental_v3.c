@@ -45,16 +45,19 @@ static void backward(int loss){for(int i=0;i<nt;i++)tape[i].g=0;tape[loss].g=1;f
 static void init(void){layout();for(int i=0;i<NP;i++)P[i]=0;for(int i=0;i<V*D;i++)P[offE+i]=(uni()-.5f)*.08f;for(int i=0;i<CTX*D;i++)P[offPos+i]=(uni()-.5f)*.015f;for(int i=offQ;i<offOut;i++)P[i]=(uni()-.5f)*.06f;for(int i=0;i<V*D;i++)P[offOut+i]=(uni()-.5f)*.06f;}
 static int lin(int *x,int rows,int cols,int base,int row){int z=con(0);for(int j=0;j<cols;j++)z=add(z,mul(par(base+row*cols+j),x[j]));return z;}
 static void norm(int*x,int*y){int mean=con(0);for(int j=0;j<D;j++)mean=add(mean,x[j]);mean=scale(mean,1.0f/D);int var=con(0);for(int j=0;j<D;j++){int d=add(x[j],scale(mean,-1));var=add(var,mul(d,d));}var=scale(var,1.0f/D);int inv=rsqrt_n(add(var,con(1e-5f)));for(int j=0;j<D;j++){int d=add(x[j],scale(mean,-1));y[j]=mul(d,inv);}}
-static void block(int*h,const int*keys,int n,int *out){
- int q[D],k[CTX][D],v[CTX][D],scores[CTX],weights[CTX],ctx[D],tmp[D],z[D],ff[FF];
+static void block(int*h,const int*k,const int*v,int n,int *out){
+ int q[D],scores[CTX],weights[CTX],ctx[D],tmp[D],z[D],ff[FF];
  for(int j=0;j<D;j++)q[j]=lin(h,1,D,offQ,j);
- int mx=-1;for(int t=0;t<n;t++){int s=con(0);for(int j=0;j<D;j++)s=add(s,mul(q[j],k[t][j]));scores[t]=scale(s,1.0f/sqrtf((float)D));if(mx<0||tape[scores[t]].v>tape[scores[mx]].v)mx=t;}
- int den=con(0);for(int t=0;t<n;t++){scores[t]=add(scores[t],con(-.004f*(float)(n-1-t)));weights[t]=exp_n(scores[t]);den=add(den,weights[t]);}
+ int mx=-1;
+ for(int t=0;t<n;t++){int score=con(0);for(int j=0;j<D;j++)score=add(score,mul(q[j],k[t*D+j]));scores[t]=scale(score,1.0f/sqrtf((float)D));if(mx<0||tape[scores[t]].v>tape[scores[mx]].v)mx=t;}
+ int den=con(0);
+ for(int t=0;t<n;t++){scores[t]=add(scores[t],con(-.004f*(float)(n-1-t)));weights[t]=exp_n(scores[t]);den=add(den,weights[t]);}
  int deninv=rsqrt_n(mul(den,den));
- for(int t=0;t<n;t++)weights[t]=mul(exp_n(add(scores[t],con(0))),deninv);
- for(int j=0;j<D;j++){ctx[j]=con(0);for(int t=0;t<n;t++)ctx[j]=add(ctx[j],mul(weights[t],v[t][j]));}
+ for(int t=0;t<n;t++)weights[t]=mul(weights[t],deninv);
+ for(int j=0;j<D;j++){ctx[j]=con(0);for(int t=0;t<n;t++)ctx[j]=add(ctx[j],mul(weights[t],v[t*D+j]));}
  for(int j=0;j<D;j++)tmp[j]=lin(ctx,1,D,offO,j);
- for(int j=0;j<D;j++)z[j]=add(h[j],tmp[j]);norm(z,out);
+ for(int j=0;j<D;j++)z[j]=add(h[j],tmp[j]);
+ norm(z,out);
  for(int i=0;i<FF;i++){int a=lin(out,1,D,offW1,i);ff[i]=tanh_n(add(a,par(offB1+i)));}
  for(int j=0;j<D;j++){int a=lin(ff,1,FF,offW2,j);z[j]=add(out[j],add(a,par(offB2+j)));}
  norm(z,out);
