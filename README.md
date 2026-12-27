@@ -70,7 +70,7 @@ Tool calls are schema-checked and bounded. The runtime does not expose arbitrary
 
 The action head is a trainable five-class classifier over the final Transformer representation. It is supervised at tool-call boundaries and can override a generated tool name when sufficiently confident. JSON arguments are still validated by the runtime.
 
-Every tool execution is recorded in agent-trajectories.txt with reward 1 for successful execution and 0 for errors. The training helper replays successful trajectories twice and excludes failed trajectories. This is reward-weighted offline behavioral fine-tuning, not PPO or online policy-gradient reinforcement learning.
+Every tool execution is recorded in agent-trajectories.txt with reward 1 for successful execution and 0 for errors. The training helper replays successful trajectories twice and excludes failed trajectories. The action head receives an offline REINFORCE-style policy-gradient update from tool rewards with a fixed 0.5 baseline. This is not full online RL or PPO over the complete language policy.
 
 Generate reproducible synthetic traces:
 
