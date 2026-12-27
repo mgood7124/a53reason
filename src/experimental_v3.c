@@ -67,7 +67,7 @@ static int forward(const unsigned char*x,const unsigned char*mask,int diffusion,
  int emb[CTX][D],h[D],keys[CTX*D],kall[CTX*D],vall[CTX*D],n=0;
  for(int t=0;t<CTX;t++)if(!mask||!mask[t]){for(int j=0;j<D;j++){int id=par(offE+(int)x[t]*D+j);emb[t][j]=add(id,par(offPos+t*D+j));keys[n*D+j]=emb[t][j];}n++;}
  if(n==0){for(int j=0;j<D;j++)keys[j]=par(offE+(int)x[CTX-1]*D+j);n=1;}
- if(diffusion){for(int j=0;j<D;j++){h[j]=con(0);for(int t=0;t<CTX;t++)if(!mask||!mask[t])h[j]=add(h[j],emb[t][j]);h[j]=scale(h[j],1.0f/n);}}
+ if(diffusion){for(int j=0;j<D;j++){h[j]=con(0);for(int t=0;t<CTX;t++)if(!mask||!mask[t])h[j]=add(h[j],emb[t][j]);h[j]=scale(h[j],1.0f/(float)n);}}
  else for(int j=0;j<D;j++)h[j]=emb[CTX-1][j];
  for(int t=0;t<n;t++)for(int j=0;j<D;j++){kall[t*D+j]=lin(keys+t*D,1,D,offK,j);vall[t*D+j]=lin(keys+t*D,1,D,offV,j);}
  for(int l=0;l<LOOPS;l++){int out[D];block(h,kall,vall,n,out);memcpy(h,out,sizeof h);}
@@ -117,7 +117,8 @@ int main(int argc,char**argv){const char*data="corpus-replacement.txt",*ckpt=A53
  layout();init();if(infer_mode){static char bestname[1200];int bz=snprintf(bestname,sizeof bestname,"%s.best",ckpt);if(bz>0&&(size_t)bz<sizeof bestname){FILE*bf=fopen(bestname,"rb");if(bf){fclose(bf);ckpt=bestname;}}}if(load(ckpt,&updates)){init();updates=0;if(infer_mode){fprintf(stderr,"no compatible A53X3 checkpoint: %s\n",ckpt);return 1;}FILE*f=fopen(ckpt,"rb");if(f){fclose(f);char b[1024];snprintf(b,sizeof b,"%s.v2.bak",ckpt);if(rename(ckpt,b)==0)fprintf(stderr,"preserved previous checkpoint as %s\n",b);}}
  if(infer_mode){infer(prompt,A53_DIFFUSION);return 0;}unsigned char*d;size_t n;if(corpus(data,&d,&n)){fprintf(stderr,"cannot read corpus %s (need at least %d bytes)\n",data,CTX+2);return 1;}size_t tn=n-n/10;if(tn<CTX+2||n-tn<CTX+2){fprintf(stderr,"corpus needs at least %d bytes\n",CTX*2+4);free(d);return 1;}
  char bestpath[1200];int bpz=snprintf(bestpath,sizeof bestpath,"%s.best",ckpt);if(bpz<0||(size_t)bpz>=sizeof bestpath){fprintf(stderr,"checkpoint path too long\n");free(d);return 2;}
- double best=1e30;uint64_t saved_updates=updates,saved_step=opt_step;memcpy(keepP,P,sizeof P);memcpy(keepM,M,sizeof M);memcpy(keepS,S,sizeof S);
+ uint64_t saved_updates=updates,saved_step=opt_step;memcpy(keepP,P,sizeof P);memcpy(keepM,M,sizeof M);memcpy(keepS,S,sizeof S);
+ double best=evaluate(d+tn,n-tn);
  if(load(bestpath,&saved_updates)==0)best=evaluate(d+tn,n-tn);
  memcpy(P,keepP,sizeof P);memcpy(M,keepM,sizeof M);memcpy(S,keepS,sizeof S);opt_step=saved_step;
  double start=now(),sum=0;uint64_t done=0;while(done<steps&&(duration==0||now()-start<duration)){size_t pos=CTX+(size_t)(rnd()%(uint32_t)(tn-CTX-1));unsigned char x[CTX],mask[CTX]={0};memcpy(x,d+pos-CTX,CTX);int target;
