@@ -23,6 +23,6 @@ $(DIFFUSION): src/experimental_v3.c
 	$(CC) $(CFLAGS) $(ARCH_CFLAGS) -DA53_DIFFUSION=1 $< -o $@ $(LDFLAGS) -lm
 
 clean:
-	rm -f $(TARGET) $(LOOPED) $(DIFFUSION) a53train model.a53r a53reason.ckpt agent-v1.a53x agent-v1.a53x.best
+	rm -f $(TARGET) $(LOOPED) $(DIFFUSION) a53train model.a53r a53reason.ckpt *.a53x *.a53x.best
 
 .PHONY: all clean
