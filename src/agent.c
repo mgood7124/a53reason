@@ -98,12 +98,13 @@ int a53r_agent_run(const A53RModel *m,const char *prompt,unsigned tokens,float t
       "After an observation, continue reasoning. When finished, emit FINAL: followed by the answer.\n"
       "Never invent tool results. Tool access is limited to calculator, clock, and read-only workspace files.\nUser: ";
     if(append(ctx,AGENT_CONTEXT,&used,intro)||append(ctx,AGENT_CONTEXT,&used,prompt)||append(ctx,AGENT_CONTEXT,&used,"\nAssistant: ")){free(ctx);free(gen);free(tool);return -1;}
-    for(unsigned turn=0;turn<max_turns;turn++){
+    for(unsigned turn=0;turn<=max_turns;turn++){
         int n=a53r_run(m,ctx,tokens,temperature,gen,AGENT_OUTPUT);
         if(n<0)break;
         char *call=strstr(gen,"TOOL ");
         if(!call){const char *final=strstr(gen,"FINAL:");if(final)call=NULL;
             printf("%s\n",final?final+6:gen);free(ctx);free(gen);free(tool);return 0;}
+        if(turn==max_turns){fprintf(stderr,"agent tool-call limit reached; no more actions executed\n");break;}
         char *end=strchr(call,'\n');if(!end)end=call+strlen(call);
         size_t jn=(size_t)(end-(call+5));if(jn>=TOOL_OUTPUT)jn=TOOL_OUTPUT-1;
         char request[TOOL_OUTPUT];memcpy(request,call+5,jn);request[jn]=0;
