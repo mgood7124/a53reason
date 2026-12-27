@@ -131,7 +131,7 @@ static double evaluate(const unsigned char*d,size_t n){double total=0;int count=
 #if A53_DIFFUSION
  int start=(i*17)%(CTX-4);for(int t=0;t<4;t++)mask[start+t]=1;for(int t=0;t<4;t++){int at=start+t;nt=0;int loss=forward(x,mask,1,x[at],at,NULL,NULL,-1,1.0f);total+=tape[loss].v;count++;}
 #else
- nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,-1);total+=tape[loss].v;count++;
+ nt=0;int loss=forward(x,NULL,0,d[pos],CTX-1,NULL,NULL,-1,1.0f);total+=tape[loss].v;count++;
 #endif
  }return total/(double)count;}
 static float tool_reward(const unsigned char*d,size_t pos){
@@ -144,7 +144,7 @@ static double evaluate_action_accuracy(const unsigned char*d,size_t n){
  for(size_t pos=CTX;pos+8<n;pos++){
   int label=tool_label(d+pos,n-pos);if(label<0)continue;
   unsigned char x[CTX];memcpy(x,d+pos-CTX,CTX);float prob[ACTIONS];nt=0;
-  (void)forward(x,NULL,0,d[pos],CTX-1,NULL,prob,-1);
+  (void)forward(x,NULL,0,d[pos],CTX-1,NULL,prob,-1,1.0f);
   int best=0;for(int a=1;a<ACTIONS;a++)if(prob[a]>prob[best])best=a;
   if(best==label)correct++;total++;
  }
