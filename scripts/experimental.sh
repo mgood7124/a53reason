@@ -15,14 +15,14 @@ DIFF_CKPT=${DIFFUSION_CHECKPOINT:-diffusion-v3.a53x}
 
 usage() {
   cat <<'EOF'
-Usage: sh scripts/experimental.sh [all|train|looped|diffusion|infer|status]
+Usage: sh scripts/experimental.sh [all|train|looped|diffusion|infer|status|corpus]
 
 all (default): train/resume both CPU models, then generate comparison samples.
 train:          train/resume both models without inference.
 looped:         train/resume looped attention, then infer.
 diffusion:      train/resume diffusion, then infer.
 infer:          load both existing checkpoints and generate samples.
-status:         show corpus/checkpoint/binary information.
+status:         show corpus/checkpoint/binary information.\ncorpus:         download and prepare larger public-domain train/validation text.
 
 Environment:
   DATA=corpus-replacement.txt  UPDATES=20000  DURATION=30m
